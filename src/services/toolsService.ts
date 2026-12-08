@@ -588,8 +588,16 @@ export async function updateToolRequestStatus(
             if (selectedWos.length !== requiredWos || selectedWos.some((workOrder: string) => !currentWos.includes(workOrder))) throw new Error('Work orders changed or no longer match the requested quantity');
             // The quantity predicate makes stock checks and decrements one atomic operation.
             const deducted = await db.collection('tools').updateOne(
-              { _id: toolId, quantity: { $gte: item.quantity }, ...(selectedWos.length ? { $or: [{ work_order_numbers: { $all: selectedWos } }, { work_order_numbers: { $exists: false }, work_order_number: { $in: selectedWos } }] } : {}) },
-              { $inc: { quantity: -item.quantity }, ...(selectedWos.length ? { $pull: { work_order_numbers: { $in: selectedWos }, work_order_number: { $in: selectedWos } } } : {}), $set: { updated_at: now } },
+              { _id: toolId, quantity: { $gte: item.quantity } },
+              {
+                $inc: { quantity: -item.quantity },
+                // Normalize legacy scalar W/O fields into the array shape while removing selected units.
+                $set: {
+                  work_order_numbers: currentWos.filter((workOrder: string) => !selectedWos.includes(workOrder)),
+                  work_order_number: '',
+                  updated_at: now,
+                },
+              },
               { session },
             );
             if (deducted.matchedCount !== 1) throw new Error('Insufficient available inventory');

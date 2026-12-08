@@ -30,39 +30,69 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
     return trimmed !== '' && trimmed !== 'N/A' && trimmed !== 'n/a';
   };
 
+  const formatItemDescription = (item: {
+    name?: string;
+    size_thread?: string;
+    material?: string;
+    material_no?: string;
+    part_number?: string;
+    work_order_number?: string;
+    work_order_numbers?: string[];
+  }) => {
+    const name = isValidValue(item.name) ? item.name!.trim() : '';
+    const details = [item.size_thread, item.material].filter(isValidValue).map(value => value!.trim()).join(', ');
+    const description = [name, details].filter(Boolean).join('; ') || 'N/A';
+    const workOrders = (item.work_order_numbers || (item.work_order_number ? [item.work_order_number] : []))
+      .filter(isValidValue);
+    const identifiers = [
+      isValidValue(item.part_number) ? `Part No:${item.part_number!.trim()}` : null,
+      isValidValue(item.material_no) ? `Mat No:${item.material_no!.trim()}` : null,
+      workOrders.length ? `WO:${workOrders.join(', ')}` : null,
+    ].filter(Boolean);
+
+    return identifiers.length ? `${description},\n(${identifiers.join(', ')})` : description;
+  };
+
   if (isTool && tool) {
     // Direct tool addition — single row
-    const parts = [
-      tool.name,
-      isValidValue(tool.size_thread) ? `Size/Thread: ${tool.size_thread}` : null,
-      tool.material,
-      isValidValue((tool.work_order_numbers || []).join(', ') || tool.work_order_number) ? `W/O:${(tool.work_order_numbers || []).join(', ') || tool.work_order_number}` : null,
-      isValidValue(tool.material_no) ? `Mat No:${tool.material_no}` : null,
-      isValidValue(tool.part_number) ? `Part No:${tool.part_number}` : null,
-    ].filter(Boolean);
-    toolRows.push({ sn: 1, description: parts.join('; ') || 'N/A', quantity: tool.quantity, remark: tool.description || '-' });
+    toolRows.push({ sn: 1, description: formatItemDescription({
+      name: tool.name,
+      size_thread: tool.size_thread,
+      material: tool.material,
+      material_no: tool.material_no,
+      part_number: tool.part_number,
+      work_order_number: tool.work_order_number,
+      work_order_numbers: tool.work_order_numbers,
+    }), quantity: tool.quantity, remark: tool.description || '-' });
   } else if (request) {
     const items = (request as any).items as Array<{
       tool_name?: string; size_thread?: string; material?: string; model?: string;
       quantity: number; work_order_number?: string; work_order_numbers?: string[]; material_no?: string; part_number?: string;
     }> | undefined;
 
-    const descParts = (...vals: (string | undefined | null)[]) =>
-      vals.filter(isValidValue);
-
     const notes = request.notes || '-';
     if (items && items.length > 0) {
       items.forEach((item, i) => {
-        const parts = descParts(item.tool_name,
-          isValidValue(item.size_thread) ? `Size/Thread: ${item.size_thread}` : null,
-          item.material,
-          isValidValue((item.work_order_numbers || []).join(', ') || item.work_order_number) ? `W/O:${(item.work_order_numbers || []).join(', ') || item.work_order_number}` : null,
-          isValidValue(item.material_no) ? `Mat No:${item.material_no}` : null,
-          isValidValue(item.part_number) ? `Part No:${item.part_number}` : null);
-        toolRows.push({ sn: i + 1, description: parts.join('; ') || 'N/A', quantity: item.quantity, remark: notes });
+        toolRows.push({ sn: i + 1, description: formatItemDescription({
+          name: item.tool_name,
+          size_thread: item.size_thread,
+          material: item.material,
+          material_no: item.material_no,
+          part_number: item.part_number,
+          work_order_number: item.work_order_number,
+          work_order_numbers: item.work_order_numbers,
+        }), quantity: item.quantity, remark: notes });
       });
     } else if (request.tool_name) {
-      const desc = [request.tool_name, isValidValue(req?.size_thread) ? `Size/Thread: ${req?.size_thread}` : null, req?.material].filter(isValidValue).join('; ');
+      const desc = formatItemDescription({
+        name: request.tool_name,
+        size_thread: req?.size_thread || request.tool?.size_thread,
+        material: req?.material || request.tool?.material,
+        material_no: req?.material_no || request.tool?.material_no,
+        part_number: req?.part_number || request.tool?.part_number,
+        work_order_number: req?.work_order_number || request.tool?.work_order_number,
+        work_order_numbers: request.tool?.work_order_numbers,
+      });
       toolRows.push({ sn: 1, description: desc || 'N/A', quantity: request.quantity, remark: notes });
     }
   }
@@ -182,7 +212,7 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
           {toolRows.map(row => (
             <tr key={row.sn} className="even:bg-gray-50">
               <td className="px-1.5 py-0.5 text-gray-900 font-medium border border-gray-300">{row.sn}</td>
-              <td className="px-1.5 py-0.5 text-gray-800 border border-gray-300">{row.description}</td>
+              <td className="px-1.5 py-0.5 text-gray-800 border border-gray-300 whitespace-pre-line">{row.description}</td>
               <td className="px-1.5 py-0.5 text-center text-gray-900 font-medium border border-gray-300">{row.quantity}</td>
               <td className="px-1.5 py-0.5 text-gray-600 text-[10px] border border-gray-300">
                 <input
