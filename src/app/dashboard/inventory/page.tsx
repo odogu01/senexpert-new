@@ -104,15 +104,15 @@ export default function InventoryPage() {
     [quantityTotals],
   );
   const { data: attributeOptions } = useQuery({
-    queryKey: ['tools', 'filter-options', 'all'],
+    queryKey: ['tools', 'filter-options', debouncedSearch],
     queryFn: async () => {
-      const params = new URLSearchParams({ filterOptions: 'true' });
+      const params = new URLSearchParams({ filterOptions: 'true', search: debouncedSearch });
       const res = await fetch(`/api/tools?${params}`, { headers: getAuthHeaders() });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || 'Failed to load filter options');
       return json.data as { size_threads: string[]; materials: string[] };
     },
-    enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
+    enabled: !!debouncedSearch && typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
     staleTime: 30_000,
   });
 
