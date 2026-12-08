@@ -109,6 +109,15 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
     if (isNaN(d.getTime())) return today;
     return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   })();
+  const txDateInput = (() => {
+    const raw = isTool ? tool?.created_at : request?.created_at;
+    const date = raw ? new Date(raw) : new Date();
+    if (isNaN(date.getTime())) return new Date().toLocaleDateString('en-CA');
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  })();
 
   // ── Party info ──
   const isOutgoing = isTool ? false : request?.movement_type === 'outgoing';
@@ -123,7 +132,10 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
   const txId = (isTool ? tool?.id : request?.id) || 'new';
   const storageKey = (field: string) => `print_receipt_${field}_${txId}`;
   const ls = (key: string, def: string) => typeof window !== 'undefined' ? (localStorage.getItem(key) ?? def) : def;
+  const defaultDeliveredBy = isTool ? (tool?.received_from || '') : (req?.delivered_by || '');
 
+  const [deliveredBy, setDeliveredBy] = useState(ls(storageKey('delivered_by'), defaultDeliveredBy));
+  const [receiptDate, setReceiptDate] = useState(ls(storageKey('date'), txDateInput));
   const [receivedBy, setReceivedBy] = useState(ls(storageKey('received_by'), ''));
   const [poNo, setPoNo] = useState(ls(storageKey('po_no'), ''));
   const [contractNo, setContractNo] = useState(ls(storageKey('contract_no'), ''));
@@ -131,6 +143,8 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
   const [remark, setRemark] = useState(ls(storageKey('remark'), initialRemark));
 
   // Persist to localStorage whenever values change
+  useEffect(() => { localStorage.setItem(storageKey('delivered_by'), deliveredBy); }, [deliveredBy, txId]);
+  useEffect(() => { localStorage.setItem(storageKey('date'), receiptDate); }, [receiptDate, txId]);
   useEffect(() => { localStorage.setItem(storageKey('received_by'), receivedBy); }, [receivedBy, txId]);
   useEffect(() => { localStorage.setItem(storageKey('po_no'), poNo); }, [poNo, txId]);
   useEffect(() => { localStorage.setItem(storageKey('contract_no'), contractNo); }, [contractNo, txId]);
@@ -234,9 +248,9 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
         {isOutgoing ? (
           <div className="grid grid-cols-2 gap-x-6">
             <div className="space-y-2">
-              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Delivered By:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.received_from || '-') : (req?.delivered_by || '-')}</span></div>
+              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Delivered By:</span><input type="text" value={deliveredBy} onChange={event => setDeliveredBy(event.target.value)} placeholder="Enter name" aria-label="Delivered by" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" /><span className="hidden print:inline text-gray-900 text-xs">{deliveredBy || '-'}</span></div>
               <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Vehicle No:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.vehicle_number || '-') : (req?.vehicle_no || '-')}</span></div>
-              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Date / Signature:</span><span className="text-gray-900 text-xs whitespace-nowrap">{txDate}</span><span className="ml-1 h-4 flex-1 border-b border-gray-500" aria-hidden="true" /></div>
+              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Date / Signature:</span><input type="date" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} aria-label="Receipt date" className="min-w-0 border-0 bg-transparent p-0 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" /><span className="hidden print:inline text-gray-900 text-xs whitespace-nowrap">{receiptDate ? new Date(`${receiptDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : txDate}</span><span className="ml-1 h-4 flex-1 border-b border-gray-500" aria-hidden="true" /></div>
             </div>
             <div className="space-y-2">
               <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Received By:</span>{receivedBy.trim() ? <span className="text-xs text-gray-900 font-medium">{receivedBy}</span> : <input type="text" value={receivedBy} onChange={e => setReceivedBy(e.target.value)} placeholder="_________________________" className="flex-1 border-0 text-xs text-gray-900 bg-transparent" />}</div>
@@ -253,7 +267,7 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
             </div>
             <div className="grid grid-cols-2 gap-x-6">
               <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Received from:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.received_from || '-') : (req?.delivered_by || '-')}</span></div>
-              <div className="flex flex-col gap-0.5"><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Vehicle No:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.vehicle_number || '-') : (req?.vehicle_no || '-')}</span></div><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Date:</span><span className="text-gray-900 text-xs">{txDate}</span></div></div>
+              <div className="flex flex-col gap-0.5"><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Vehicle No:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.vehicle_number || '-') : (req?.vehicle_no || '-')}</span></div><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Date:</span><input type="date" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} aria-label="Receipt date" className="min-w-0 border-0 bg-transparent p-0 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" /><span className="hidden print:inline text-gray-900 text-xs">{receiptDate ? new Date(`${receiptDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : txDate}</span></div></div>
             </div>
             <div className="grid grid-cols-2 gap-x-6 mt-0.5 pt-0.5 border-t border-gray-200"><div><span className="text-[10px] font-semibold text-gray-600 uppercase">Date / Signature: </span><span className="text-gray-900 text-[10px]">_________________________________</span></div><div><span className="text-[10px] font-semibold text-gray-600 uppercase">Date / Signature: </span><span className="text-gray-900 text-[10px]">_________________________________</span></div></div>
           </div>

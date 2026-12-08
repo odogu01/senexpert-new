@@ -1132,7 +1132,7 @@ export default function RequestsPage() {
 
               {/* Content */}
               <div className="incoming-print-content px-6 pb-4">
-                <PrintReceipt tool={printTool} />
+                <PrintReceipt key={printTool.id} tool={printTool} />
               </div>
             </motion.div>
           </motion.div>,

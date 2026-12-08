@@ -126,7 +126,7 @@ export default function PrintToolRequestPage() {
         <button onClick={handlePrint} className="flex items-center gap-2 px-4 py-2 bg-[#0B3C6D] text-white rounded-lg hover:bg-[#0a325a]"><Printer className="w-4 h-4" /> Print</button>
       </div>
 
-      <PrintReceipt request={request} />
+      <PrintReceipt key={request.id} request={request} />
     </div>
   );
 }

@@ -180,7 +180,7 @@ export default function PrintModal({ requestId, onClose }: PrintModalProps) {
                 <button onClick={onClose} className="text-sm text-[#0B3C6D] hover:underline">Close</button>
               </div>
             )}
-            {request && <PrintReceipt request={request} />}
+            {request && <PrintReceipt key={request.id} request={request} />}
           </div>
         </div>
       </div>
