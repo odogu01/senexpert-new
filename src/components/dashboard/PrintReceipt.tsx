@@ -169,17 +169,15 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
           </div>
           <div className="flex items-center gap-1">
             <span className="font-semibold text-gray-700 text-[10px]">Po No:</span>
-            {poNo.trim() ? (
-              <span className="text-xs text-gray-900 font-medium">{poNo}</span>
-            ) : (
-              <input
-                type="text"
-                value={poNo}
-                onChange={e => setPoNo(e.target.value)}
-                placeholder="_________________"
-                className="flex-1 border-0 text-xs text-gray-900 bg-transparent"
-              />
-            )}
+            <input
+              type="text"
+              value={poNo}
+              onChange={e => setPoNo(e.target.value)}
+              placeholder="_________________"
+              aria-label="PO number"
+              className="flex-1 border-0 text-xs text-gray-900 bg-transparent print:hidden"
+            />
+            <span className="hidden print:inline text-xs text-gray-900 font-medium">{poNo || '_________________'}</span>
           </div>
           <div className="flex items-center gap-1">
             <span className="font-semibold text-gray-700 text-[10px]">Contract No:</span>
