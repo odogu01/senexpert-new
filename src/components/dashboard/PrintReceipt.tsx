@@ -133,8 +133,10 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
   const storageKey = (field: string) => `print_receipt_${field}_${txId}`;
   const ls = (key: string, def: string) => typeof window !== 'undefined' ? (localStorage.getItem(key) ?? def) : def;
   const defaultDeliveredBy = isTool ? (tool?.received_from || '') : (req?.delivered_by || '');
+  const defaultDeliveredTo = isOutgoing ? (req?.delivered_to || '') : '';
 
   const [deliveredBy, setDeliveredBy] = useState(ls(storageKey('delivered_by'), defaultDeliveredBy));
+  const [deliveredTo, setDeliveredTo] = useState(ls(storageKey('delivered_to'), defaultDeliveredTo));
   const [receiptDate, setReceiptDate] = useState(ls(storageKey('date'), txDateInput));
   const [receivedBy, setReceivedBy] = useState(ls(storageKey('received_by'), ''));
   const [poNo, setPoNo] = useState(ls(storageKey('po_no'), ''));
@@ -144,6 +146,7 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
 
   // Persist to localStorage whenever values change
   useEffect(() => { localStorage.setItem(storageKey('delivered_by'), deliveredBy); }, [deliveredBy, txId]);
+  useEffect(() => { localStorage.setItem(storageKey('delivered_to'), deliveredTo); }, [deliveredTo, txId]);
   useEffect(() => { localStorage.setItem(storageKey('date'), receiptDate); }, [receiptDate, txId]);
   useEffect(() => { localStorage.setItem(storageKey('received_by'), receivedBy); }, [receivedBy, txId]);
   useEffect(() => { localStorage.setItem(storageKey('po_no'), poNo); }, [poNo, txId]);
@@ -204,7 +207,10 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
       {/* To/From */}
       <div className="mb-0.5">
         <span className="font-semibold text-gray-700">{partyLabel}: </span>
-        <span className="text-gray-900 font-medium">{partyName}</span>
+        {isOutgoing ? <>
+          <input type="text" value={deliveredTo} onChange={event => setDeliveredTo(event.target.value)} placeholder="Enter recipient" aria-label="Delivered to" className="min-w-0 border-0 bg-transparent p-0 text-xs font-medium text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" />
+          <span className="hidden print:inline text-gray-900 font-medium">{deliveredTo || '-'}</span>
+        </> : <span className="text-gray-900 font-medium">{partyName}</span>}
       </div>
 
       {/* DELIVERY MEMO */}
