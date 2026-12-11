@@ -205,11 +205,11 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
       </div>
 
       {/* To/From */}
-      <div className="mb-0.5">
-        <span className="font-semibold text-gray-700">{partyLabel}: </span>
+      <div className="mb-0.5 flex flex-wrap items-start gap-x-1">
+        <span className="shrink-0 font-semibold text-gray-700">{partyLabel}: </span>
         {isOutgoing ? <>
-          <input type="text" value={deliveredTo} onChange={event => setDeliveredTo(event.target.value)} placeholder="Enter recipient" aria-label="Delivered to" className="min-w-0 border-0 bg-transparent p-0 text-xs font-medium text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" />
-          <span className="hidden print:inline text-gray-900 font-medium">{deliveredTo || '-'}</span>
+          <input type="text" value={deliveredTo} onChange={event => setDeliveredTo(event.target.value)} placeholder="Enter recipient" aria-label="Delivered to" className="w-full min-w-0 max-w-[70%] border-0 bg-transparent p-0 text-xs font-medium text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" />
+          <span className="hidden print:inline-block max-w-[70%] whitespace-normal break-words [overflow-wrap:anywhere] text-gray-900 font-medium">{deliveredTo || '-'}</span>
         </> : <span className="text-gray-900 font-medium">{partyName}</span>}
       </div>
 
