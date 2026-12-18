@@ -52,6 +52,35 @@ export const createToolSchema = z.object({
 
 export type CreateToolInput = z.infer<typeof createToolSchema>;
 
+const thirdPartyConditionSchema = z.enum(['new', 'good', 'fair', 'damaged', 'faulty', 'needs_inspection']);
+export const createThirdPartyEquipmentSchema = z.object({
+  owner: z.string().min(1).max(200),
+  name: z.string().min(1).max(200),
+  quantity: z.number().int().min(1),
+  category: z.enum(['No Job', 'Job']),
+  job_name: z.string().trim().max(200).optional(),
+  size_thread: z.string().max(100).optional(),
+  material: z.string().max(100).optional(),
+  model: z.string().max(100).optional(),
+  material_no: z.string().max(100).optional(),
+  part_number: z.string().max(100).optional(),
+  work_order_numbers: z.array(z.string().max(100)).optional(),
+  serial_number: z.string().max(150).optional(),
+  location: z.string().max(200).optional(),
+  vehicle_number: z.string().max(100).optional(),
+  condition: thirdPartyConditionSchema,
+  notes: z.string().max(1000).optional(),
+  description: z.string().max(1000).optional(),
+}).refine(value => value.category !== 'Job' || !!value.job_name, { message: 'Job name is required', path: ['job_name'] });
+
+export const thirdPartyMovementSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('receive'), tool_id: z.string().min(1), quantity: z.number().int().min(1), condition: thirdPartyConditionSchema, location: z.string().max(200).optional(), notes: z.string().max(1000).optional() }),
+  z.object({ action: z.literal('issue'), tool_id: z.string().min(1), quantity: z.number().int().min(1), issued_to: z.string().min(1).max(200), responsible_user_id: z.string().min(1), location: z.string().max(200).optional(), condition: thirdPartyConditionSchema, expected_return_date: z.string().max(30).optional(), notes: z.string().max(1000).optional() }),
+  z.object({ action: z.literal('return'), tool_id: z.string().min(1), issue_movement_id: z.string().min(1), quantity: z.number().int().min(1), condition: z.enum(['good', 'fair', 'damaged', 'faulty', 'needs_inspection']), location: z.string().max(200).optional(), notes: z.string().max(1000).optional() }),
+  z.object({ action: z.literal('assess'), tool_id: z.string().min(1), quantity: z.number().int().min(1), assessment: z.enum(['serviceable', 'damaged', 'faulty']), notes: z.string().max(1000).optional() }),
+  z.object({ action: z.literal('adjust'), tool_id: z.string().min(1), quantity: z.number().int().refine(value => value !== 0), reason: z.string().min(1).max(1000) }),
+]);
+
 export const updateToolSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   work_order_number: z.string().max(100).optional(),

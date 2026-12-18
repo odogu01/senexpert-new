@@ -10,6 +10,8 @@ export const roles = {
   financialApprovers: ['super_admin', 'accountant'],
   maintenanceManagers: ['super_admin', 'admin', 'operator', 'dev'],
   maintenanceSchedulers: ['super_admin', 'admin', 'operator'],
+  thirdPartyReaders: ['super_admin', 'admin', 'field', 'operator', 'dev'],
+  thirdPartyManagers: ['super_admin', 'admin', 'operator', 'dev'],
   auditReaders: ['super_admin', 'dev'],
   dashboardReaders: ['super_admin', 'admin', 'dev'],
   userManagers: ['super_admin', 'dev'],

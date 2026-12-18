@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, 
   Package, 
+  Truck,
   RotateCcw, 
   Wrench, 
   BarChart3, 
@@ -39,6 +40,7 @@ const navItems = [
   { label: 'Notifications', href: '/dashboard/notifications', icon: Bell, roles: ['super_admin', 'admin', 'accountant', 'hr', 'field', 'operator', 'dev'] },
   { label: 'Employees', href: '/dashboard/employees', icon: Users, roles: ['hr'] },
   { label: 'Inventory', href: '/dashboard/inventory', icon: Package, roles: ['super_admin', 'admin', 'operator', 'dev'] },
+  { label: 'Third-Party Inventory', href: '/dashboard/third-party-inventory', icon: Truck, roles: ['super_admin', 'admin', 'field', 'operator', 'dev'] },
   { label: 'Requests', href: '/dashboard/requests', icon: RotateCcw, roles: ['super_admin', 'admin', 'field', 'operator', 'dev'] },
   { label: 'Financial Requests', href: '/dashboard/financial-requests', icon: DollarSign, roles: ['super_admin', 'admin', 'accountant', 'dev'] },
   { label: 'Approvals', href: '/dashboard/approvals', icon: CheckCircle, roles: ['super_admin', 'admin', 'accountant', 'dev'] },

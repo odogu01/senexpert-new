@@ -12,6 +12,12 @@ import PaginationBar from '@/components/dashboard/PaginationBar';
 import type { Tool, ToolStatus, ToolInsert } from '@/lib/database.types';
 import { OPERATOR_VISIBILITY_WINDOW_HOURS } from '@/lib/constants';
 
+function formatInventoryAddedDate(value?: string | Date) {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' });
+}
+
 const createEmptyToolForm = (): ToolInsert => ({
   name: '',
   work_order_number: '',
@@ -660,6 +666,10 @@ export default function InventoryPage() {
                   <div>
                     <p className="text-xs text-gray-500 uppercase">Location</p>
                     <p className="text-sm font-medium text-gray-800">{selectedTool.location || '-'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500 uppercase">Date added</p>
+                    <p className="text-sm font-medium text-gray-800">{formatInventoryAddedDate(selectedTool.created_at)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500 uppercase">Status</p>
