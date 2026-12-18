@@ -41,7 +41,10 @@ export function useCreateToolRequest() {
       });
       return throwIfError(await res.json());
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.toolRequests.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.toolRequests.all });
+      qc.invalidateQueries({ queryKey: queryKeys.dashboard.stats });
+    },
   });
 }
 

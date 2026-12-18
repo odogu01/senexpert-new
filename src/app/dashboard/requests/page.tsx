@@ -368,9 +368,9 @@ export default function RequestsPage() {
   const displayOutgoing = filteredOutgoing.slice((outgoingPage - 1) * itemsPerPage, outgoingPage * itemsPerPage);
 
   // Stats: items from tool_requests only (exclude receiving history dump)
-  const workflowItems = incomingItems.filter(r => !!r.request);
-  const pendingCount = workflowItems.filter(r => r.status === 'pending').length;
-  const rejectedCount = workflowItems.filter(r => r.status === 'rejected').length;
+  // Count requests in both directions, excluding the separate receiving history.
+  const pendingCount = requests.filter(r => r.status === 'pending').length;
+  const rejectedCount = requests.filter(r => r.status === 'rejected').length;
   // Approved Tools = count all approved requests across both incoming and outgoing
   const approvedToolsCount = requests.filter(r => r.status === 'approved').length;
 
