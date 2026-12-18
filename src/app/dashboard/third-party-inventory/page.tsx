@@ -27,6 +27,8 @@ export default function ThirdPartyInventoryPage() {
   const [action, setAction] = useState<Action | null>(null);
   const [selectedTool, setSelectedTool] = useState<any>(null);
   const [detailTool, setDetailTool] = useState<any>(null);
+  const [editingTool, setEditingTool] = useState<any>(null);
+  const [editError, setEditError] = useState('');
   const [selectedIssue, setSelectedIssue] = useState<any>(null);
   const [form, setForm] = useState(emptyForm);
   const [receiveQueue, setReceiveQueue] = useState<Array<typeof emptyForm>>([]);
@@ -209,10 +211,38 @@ export default function ThirdPartyInventoryPage() {
             ['Date added', formatAddedDate(detailTool.created_at)], ['Size / thread', detailTool.size_thread],
             ['Material', detailTool.material], ['Model', detailTool.model], ['Part number', detailTool.part_number],
             ['Serial number', detailTool.serial_number], ['Location', detailTool.location],
+            ['Material number', detailTool.material_no], ['Work orders', (detailTool.work_order_numbers || []).filter(Boolean).join(', ')],
+            ['Vehicle number', detailTool.vehicle_number], ['Condition', conditionName(detailTool.condition)],
+            ['Description', detailTool.description], ['Notes', detailTool.notes],
             ['Available', detailTool.quantity_available], ['Issued', detailTool.quantity_issued],
             ['Quarantined', detailTool.quantity_quarantined],
           ].map(([label, value]) => <div key={String(label)}><p className="text-xs text-gray-500">{label}</p><p className="text-sm font-medium text-gray-900">{value ?? '—'}</p></div>)}
         </div>
+        {canManage && <button type="button" onClick={() => { setEditingTool({ ...detailTool, category: detailTool.category === 'Job' ? 'Job' : 'No Job', work_order_numbers: [...(detailTool.work_order_numbers || [])] }); setEditError(''); setDetailTool(null); }} className="mt-5 rounded-lg bg-[#0B3C6D] px-4 py-2 text-sm font-medium text-white">Edit details</button>}
+      </Modal>}
+
+      {editingTool && <Modal title={`Edit details · ${editingTool.name}`} onClose={() => { if (!mutation.isPending) setEditingTool(null); }}>
+        <form className="space-y-4" onSubmit={async event => {
+          event.preventDefault();
+          setEditError('');
+          const { id, category, job_name, condition, size_thread, material, model, material_no, part_number, serial_number, work_order_numbers, location, vehicle_number, notes, description } = editingTool;
+          try {
+            await mutation.mutateAsync({ action: 'edit', tool_id: id, category, job_name, condition: condition || 'needs_inspection', size_thread, material, model, material_no, part_number, serial_number, work_order_numbers, location, vehicle_number, notes, description });
+            setEditingTool(null);
+          } catch (error) { setEditError(error instanceof Error ? error.message : 'Unable to save changes'); }
+        }}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Category *"><select required value={editingTool.category} onChange={e => setEditingTool({ ...editingTool, category: e.target.value, job_name: e.target.value === 'No Job' ? '' : editingTool.job_name })} className={inputClass}><option>No Job</option><option>Job</option></select></Field>
+            {editingTool.category === 'Job' && <Field label="Job name *"><input required value={editingTool.job_name || ''} onChange={e => setEditingTool({ ...editingTool, job_name: e.target.value })} className={inputClass}/></Field>}
+            {([['size_thread', 'Size / thread'], ['material', 'Material'], ['model', 'Model'], ['material_no', 'Material number'], ['part_number', 'Part number'], ['serial_number', 'Serial number'], ['location', 'Storage location'], ['vehicle_number', 'Vehicle number']] as const).map(([key, label]) => <Field key={key} label={label}><input value={editingTool[key] || ''} onChange={e => setEditingTool({ ...editingTool, [key]: e.target.value })} className={inputClass}/></Field>)}
+            <ConditionSelect label="Condition" value={editingTool.condition || 'needs_inspection'} onChange={condition => setEditingTool({ ...editingTool, condition })}/>
+          </div>
+          <Field label="Work order numbers (one per line)"><textarea value={(editingTool.work_order_numbers || []).join('\n')} onChange={e => setEditingTool({ ...editingTool, work_order_numbers: e.target.value.split('\n') })} rows={3} className={inputClass}/></Field>
+          {(['description', 'notes'] as const).map(key => <Field key={key} label={key === 'description' ? 'Description' : 'Notes'}><textarea value={editingTool[key] || ''} onChange={e => setEditingTool({ ...editingTool, [key]: e.target.value })} rows={2} className={inputClass}/></Field>)}
+          <p className="text-xs text-gray-500">Use sign-in, sign-out, return, or Adjust to change stock balances.</p>
+          {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingTool(null)} disabled={mutation.isPending} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button type="submit" disabled={mutation.isPending} className="rounded-lg bg-[#0B3C6D] px-4 py-2 text-sm text-white">Save changes</button></div>
+        </form>
       </Modal>}
 
       {action && <Modal title={modalTitle(action, selectedTool, selectedIssue)} onClose={closeForm}>

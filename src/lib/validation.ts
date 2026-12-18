@@ -73,6 +73,17 @@ export const createThirdPartyEquipmentSchema = z.object({
   description: z.string().max(1000).optional(),
 }).refine(value => value.category !== 'Job' || !!value.job_name, { message: 'Job name is required', path: ['job_name'] });
 
+export const updateThirdPartyDetailsSchema = z.object({
+  category: z.enum(['No Job', 'Job']), job_name: z.string().trim().max(200).optional(),
+  condition: thirdPartyConditionSchema,
+  size_thread: z.string().max(100).optional(), material: z.string().max(100).optional(),
+  model: z.string().max(100).optional(), material_no: z.string().max(100).optional(),
+  part_number: z.string().max(100).optional(), serial_number: z.string().max(150).optional(),
+  work_order_numbers: z.array(z.string().max(100)).optional(), location: z.string().max(200).optional(),
+  vehicle_number: z.string().max(100).optional(), notes: z.string().max(1000).optional(),
+  description: z.string().max(1000).optional(),
+}).refine(value => value.category !== 'Job' || !!value.job_name, { message: 'Job name is required', path: ['job_name'] });
+
 export const thirdPartyMovementSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('receive'), tool_id: z.string().min(1), quantity: z.number().int().min(1), condition: thirdPartyConditionSchema, location: z.string().max(200).optional(), notes: z.string().max(1000).optional() }),
   z.object({ action: z.literal('issue'), tool_id: z.string().min(1), quantity: z.number().int().min(1), issued_to: z.string().min(1).max(200), responsible_user_id: z.string().min(1), location: z.string().max(200).optional(), condition: thirdPartyConditionSchema, return_expected: z.boolean().optional(), expected_return_date: z.string().date().optional(), notes: z.string().max(1000).optional() }),

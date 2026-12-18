@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createThirdPartyMovement, listThirdPartyInventory, registerThirdPartyEquipment } from '@/services/thirdPartyInventoryService';
-import { validate, createThirdPartyEquipmentSchema, thirdPartyMovementSchema } from '@/lib/validation';
+import { createThirdPartyMovement, listThirdPartyInventory, registerThirdPartyEquipment, updateThirdPartyDetails } from '@/services/thirdPartyInventoryService';
+import { validate, createThirdPartyEquipmentSchema, thirdPartyMovementSchema, updateThirdPartyDetailsSchema } from '@/lib/validation';
 import { applyRateLimit } from '@/lib/rateLimit';
 import { isAuthFailure, requireActiveUser, requireRole } from '@/lib/apiAuth';
 import { roles } from '@/lib/permissions';
@@ -33,6 +33,11 @@ export async function POST(request: NextRequest) {
     const denied = requireRole(auth, [...roles.thirdPartyManagers]);
     if (denied) return denied;
     const body = await request.json();
+    if (body?.action === 'edit') {
+      const parsed = validate(updateThirdPartyDetailsSchema, body);
+      if (!parsed.success || typeof body.tool_id !== 'string') return NextResponse.json({ success: false, error: { message: parsed.success ? 'Tool ID is required' : parsed.error } }, { status: 400 });
+      return NextResponse.json(await updateThirdPartyDetails(body.tool_id, parsed.data, auth.userId, clientIp(request)));
+    }
     if (body?.action === 'register') {
       const parsed = validate(createThirdPartyEquipmentSchema, body);
       if (!parsed.success) return NextResponse.json({ success: false, error: { message: parsed.error } }, { status: 400 });

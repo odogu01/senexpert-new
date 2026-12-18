@@ -86,6 +86,27 @@ export async function registerThirdPartyEquipment(input, actorId, ipAddress) {
   }
 }
 
+export async function updateThirdPartyDetails(id, input, actorId, ipAddress) {
+  try {
+    const { client, db, mongodb } = await database();
+    const toolId = objectId(mongodb, id);
+    if (!toolId) return { success: false, error: 'Invalid equipment selected' };
+    let before;
+    const changes = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : Array.isArray(value) ? value.map(item => item.trim()) : value]));
+    if (changes.category !== 'Job') changes.job_name = '';
+    await client.withSession(session => session.withTransaction(async () => {
+      before = await db.collection('third_party_tools').findOne({ _id: toolId }, { session });
+      if (!before) throw new Error('Equipment was not found');
+      await db.collection('third_party_tools').updateOne({ _id: toolId }, { $set: { ...changes, updated_at: new Date() } }, { session });
+      await db.collection('audit_logs').insertOne({ user_id: actorId, action: 'UPDATE', table_name: 'third_party_inventory', record_id: id, old_values: before, new_values: changes, ip_address: ipAddress || '', created_at: new Date() }, { session });
+    }));
+    return { success: true, data: { id, ...changes } };
+  } catch (error) {
+    console.error('Update third-party equipment error:', error);
+    return { success: false, error: error instanceof Error ? error.message : 'Failed to update equipment' };
+  }
+}
+
 export async function createThirdPartyMovement(input, actorId, ipAddress) {
   try {
     const { client, db, mongodb } = await database();
