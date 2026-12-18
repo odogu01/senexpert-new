@@ -138,7 +138,7 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
   const [deliveredBy, setDeliveredBy] = useState(ls(storageKey('delivered_by'), defaultDeliveredBy));
   const [deliveredTo, setDeliveredTo] = useState(ls(storageKey('delivered_to'), defaultDeliveredTo));
   const [receiptDate, setReceiptDate] = useState(ls(storageKey('date'), txDateInput));
-  const [receivedBy, setReceivedBy] = useState(ls(storageKey('received_by'), ''));
+  const [receivedBy, setReceivedBy] = useState(ls(storageKey('received_by'), req?.received_by || ''));
   const [poNo, setPoNo] = useState(ls(storageKey('po_no'), ''));
   const [contractNo, setContractNo] = useState(ls(storageKey('contract_no'), ''));
   const initialRemark = isTool ? (tool?.description || '-') : (request?.notes || '-');
@@ -270,7 +270,7 @@ export default function PrintReceipt({ request, tool }: PrintReceiptProps) {
               <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Received By:</span>{receivedBy.trim() ? <span className="text-xs text-gray-900 font-medium">{receivedBy}</span> : <input type="text" value={receivedBy} onChange={e => setReceivedBy(e.target.value)} placeholder="_________________________" className="flex-1 border-0 text-xs text-gray-900 bg-transparent" />}</div>
             </div>
             <div className="grid grid-cols-2 gap-x-6">
-              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Received from:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.received_from || '-') : (req?.delivered_by || '-')}</span></div>
+              <div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Received from:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.received_from || '-') : (req?.received_from || req?.delivered_by || '-')}</span></div>
               <div className="flex flex-col gap-0.5"><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Vehicle No:</span><span className="text-gray-900 text-xs">{isTool ? (tool?.vehicle_number || '-') : (req?.vehicle_no || '-')}</span></div><div className="flex items-center gap-1"><span className="text-[10px] font-semibold text-gray-600 uppercase whitespace-nowrap">Date:</span><input type="date" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} aria-label="Receipt date" className="min-w-0 border-0 bg-transparent p-0 text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#0B3C6D] print:hidden" /><span className="hidden print:inline text-gray-900 text-xs">{receiptDate ? new Date(`${receiptDate}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : txDate}</span></div></div>
             </div>
             <div className="grid grid-cols-2 gap-x-6 mt-0.5 pt-0.5 border-t border-gray-200"><div><span className="text-[10px] font-semibold text-gray-600 uppercase">Date / Signature: </span><span className="text-gray-900 text-[10px]">_________________________________</span></div><div><span className="text-[10px] font-semibold text-gray-600 uppercase">Date / Signature: </span><span className="text-gray-900 text-[10px]">_________________________________</span></div></div>

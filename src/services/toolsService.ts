@@ -427,11 +427,11 @@ export async function createToolRequest(request: {
       if (!insertData.tool_id) insertData.tool_id = request.items[0].tool_id;
     }
 
-    // A return must be tied to an approved rented dispatch. Validate against the
+    // A return must be tied to an approved dispatch. Validate against the
     // remaining quantity so tools cannot be returned twice or from another dispatch.
-    if (request.movement_type === 'incoming' && request.transaction_type === 'rented') {
+    if (request.movement_type === 'incoming' && (request.return_of_request_id || request.transaction_type === 'rented')) {
       if (!request.return_of_request_id || !request.items?.length) {
-        return { success: false, error: 'Select at least one tool from an approved rented dispatch' };
+        return { success: false, error: 'Select at least one tool from an approved dispatch' };
       }
 
       const { connectToDatabase, getDatabase } = await import('@/lib/mongodb');
@@ -443,7 +443,7 @@ export async function createToolRequest(request: {
         return { success: false, error: 'Invalid rented dispatch selected' };
       }
       const source = await db.collection('tool_requests').findOne({
-        _id: sourceId, movement_type: 'outgoing', transaction_type: 'rented', status: 'approved',
+        _id: sourceId, movement_type: 'outgoing', status: { $in: ['approved', 'completed'] },
       });
       if (!source) return { success: false, error: 'The selected rented dispatch is not available for return' };
 
@@ -604,7 +604,28 @@ export async function updateToolRequestStatus(
           }
         }
 
-        if (status === 'approved' && oldRequest.movement_type === 'incoming' && oldRequest.transaction_type === 'rented' && oldRequest.return_of_request_id) {
+        if (status === 'approved' && oldRequest.movement_type === 'incoming' && oldRequest.return_of_request_id) {
+          let sourceId: any;
+          try { sourceId = new mongodb.ObjectId(oldRequest.return_of_request_id); } catch { throw new Error('Invalid outgoing transaction'); }
+          // Serialize approvals against the same dispatch so concurrent returns cannot overfill it.
+          const source = await db.collection('tool_requests').findOneAndUpdate(
+            { _id: sourceId, movement_type: 'outgoing', status: { $in: ['approved', 'completed'] } },
+            { $inc: { return_revision: 1 } }, { session, returnDocument: 'after' },
+          );
+          if (!source) throw new Error('Approved outgoing transaction not found');
+          const dispatched = source.items?.length ? source.items : [{ tool_id: source.tool_id, quantity: source.quantity }];
+          const prior = await db.collection('tool_requests').find({ return_of_request_id: oldRequest.return_of_request_id, status: 'approved', _id: { $ne: requestId } }, { session }).toArray();
+          const remaining = new Map<string, number>();
+          for (const item of dispatched) remaining.set(item.tool_id, (remaining.get(item.tool_id) || 0) + Number(item.quantity));
+          for (const record of prior) {
+            const returned = record.items?.length ? record.items : [{ tool_id: record.tool_id, quantity: record.quantity }];
+            for (const item of returned) remaining.set(item.tool_id, (remaining.get(item.tool_id) || 0) - Number(item.quantity));
+          }
+          for (const item of items) {
+            const available = remaining.get(item.tool_id) || 0;
+            if (item.quantity > available) throw new Error('Return quantity exceeds the outstanding quantity for this transaction');
+            remaining.set(item.tool_id, available - item.quantity);
+          }
           for (const item of items) {
             let toolId: any;
             try { toolId = new mongodb.ObjectId(item.tool_id); } catch { throw new Error('Invalid tool in request'); }

@@ -71,7 +71,7 @@ export default function RequestsPage() {
     for (const req of requests.filter(r => r.movement_type === 'incoming')) {
       items.push({
         id: req.id,
-        type: req.new_tool_data ? 'receipt' : 'request',
+        type: req.new_tool_data || req.return_of_request_id ? 'receipt' : 'request',
         status: req.status,
         tool_name: req.new_tool_data
           ? (req.new_tool_data as Record<string, unknown>).name as string || 'New Tool'
@@ -321,7 +321,7 @@ export default function RequestsPage() {
       returnedBySource.set(request.return_of_request_id, returned);
     }
     return requests.filter(request => {
-      if (request.movement_type !== 'outgoing' || request.transaction_type !== 'rented' || request.status !== 'approved') return false;
+      if (request.movement_type !== 'outgoing' || !['approved', 'completed'].includes(request.status)) return false;
       const dispatched = request.items?.length ? request.items : request.tool_id ? [{ tool_id: request.tool_id, tool_name: request.tool_name, quantity: request.quantity }] : [];
       const returned = returnedBySource.get(request.id);
       return dispatched.some(item => item.quantity > (returned?.get(item.tool_id) || 0));
@@ -352,6 +352,13 @@ export default function RequestsPage() {
       category: '', location: '',
       quantity: '0', maxQuantity: item.quantity - (previouslyReturned.get(item.tool_id) || 0),
     })).filter(item => (item.maxQuantity || 0) > 0));
+  };
+
+  const recordReturn = (request: ToolRequest) => {
+    setFormData(current => ({ ...current, movementType: 'incoming', transactionType: 'rented', location: request.location || '', notes: '', vehicleNo: '', receivedBy: '', receivedFrom: request.delivered_to || '' }));
+    setQuantityError(null);
+    selectReturnSource(request.id);
+    setShowModal(true);
   };
 
   // ── Pagination ──
@@ -436,7 +443,7 @@ export default function RequestsPage() {
         // Incoming returns are selected from one approved rented dispatch.
         const itemsToReturn = returnItems.filter(item => parseInt(item.quantity) > 0);
         if (!returnSourceId || !itemsToReturn.length) {
-          setQuantityError('Select a rented dispatch and at least one tool to return.');
+          setQuantityError('Select an approved outgoing transaction and at least one tool to return.');
           return;
         }
         for (const item of itemsToReturn) {
@@ -608,6 +615,9 @@ export default function RequestsPage() {
                     <td className="px-4 lg:px-6 py-4 text-sm text-gray-600">{new Date(request.created_at).toLocaleDateString()}</td>
                     <td className="px-4 lg:px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {canCreateRequest && rentalReturnSources.some(source => source.id === request.id) && (
+                          <button type="button" onClick={() => recordReturn(request)} className="rounded-lg border border-[#0B3C6D] px-3 py-1.5 text-xs font-medium text-[#0B3C6D] hover:bg-blue-50">Record return</button>
+                        )}
                         {request.status !== 'pending' && (
                           <button onClick={() => setPrintRequestId(request.id)} className="p-1 hover:bg-gray-100 rounded text-[#0B3C6D]">
                             <Printer className="w-4 h-4" />
@@ -895,16 +905,16 @@ export default function RequestsPage() {
                 ) : (
                   <>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Rented Dispatch</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Outgoing Transaction</label>
                       <select value={returnSourceId} onChange={(e) => { setQuantityError(null); selectReturnSource(e.target.value); }} className="w-full px-4 py-2 border border-gray-300 rounded-lg" required>
-                        <option value="">Select an approved rented dispatch...</option>
+                        <option value="">Select an approved outgoing transaction...</option>
                         {rentalReturnSources.map(request => (
                           <option key={request.id} value={request.id}>
                             {request.ref_number || `#${request.id.slice(0, 8)}`} — {request.items?.map(item => item.tool_name || 'Tool').join(', ') || request.tool_name || 'Tool'}
                           </option>
                         ))}
                       </select>
-                      {rentalReturnSources.length === 0 && <p className="mt-1 text-xs text-gray-500">There are no approved rented tools awaiting return.</p>}
+                      {rentalReturnSources.length === 0 && <p className="mt-1 text-xs text-gray-500">There are no approved outgoing tools awaiting return.</p>}
                     </div>
                     {returnItems.length > 0 && (
                       <div className="border border-gray-200 rounded-lg overflow-hidden">
