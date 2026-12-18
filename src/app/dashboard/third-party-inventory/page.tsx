@@ -29,6 +29,8 @@ export default function ThirdPartyInventoryPage() {
   const [detailTool, setDetailTool] = useState<any>(null);
   const [selectedIssue, setSelectedIssue] = useState<any>(null);
   const [form, setForm] = useState(emptyForm);
+  const [receiveQueue, setReceiveQueue] = useState<Array<typeof emptyForm>>([]);
+  const [savingQueue, setSavingQueue] = useState(false);
   const [formError, setFormError] = useState('');
   const [receipt, setReceipt] = useState<any>(null);
 
@@ -66,14 +68,55 @@ export default function ThirdPartyInventoryPage() {
   });
 
   const openForm = (nextAction: Action, tool?: any, issue?: any) => {
+    setReceiveQueue([]);
     setAction(nextAction);
     setSelectedTool(tool || null);
     setSelectedIssue(issue || null);
     setForm({ ...emptyForm, responsible_user_id: profile?.id || '', issue_movement_id: issue ? issueId(issue) : '', quantity: issue ? String(issue.outstanding) : '1', location: tool?.location || issue?.location || '' });
     setFormError('');
   };
-  const closeForm = () => { if (!mutation.isPending) { setAction(null); setSelectedTool(null); setSelectedIssue(null); setFormError(''); } };
+  const closeForm = () => { if (!mutation.isPending && !savingQueue) { setAction(null); setSelectedTool(null); setSelectedIssue(null); setFormError(''); } };
   const setValue = (key: string, value: string) => setForm(current => ({ ...current, [key]: value }));
+
+  const resetReceiveForm = () => setForm(current => ({ ...emptyForm, owner: current.owner, category: current.category, job_name: current.job_name, location: current.location }));
+  const registrationPayload = (entry: typeof emptyForm) => ({
+    action: 'register', owner: entry.owner, name: entry.name, category: entry.category,
+    job_name: entry.category === 'Job' ? entry.job_name : '', quantity: Number(entry.quantity),
+    size_thread: entry.size_thread, material: entry.material, model: entry.model, material_no: entry.material_no,
+    part_number: entry.part_number, work_order_numbers: entry.work_order_numbers.slice(0, Number(entry.quantity)),
+    serial_number: entry.serial_number, location: entry.location, vehicle_number: entry.vehicle_number,
+    condition: entry.condition, notes: entry.notes, description: entry.description,
+  });
+  const signInQueue = async (entries: Array<typeof emptyForm>) => {
+    if (!entries.length || savingQueue) return;
+    setSavingQueue(true);
+    setFormError('');
+    setReceiveQueue(entries);
+    let saved = 0;
+    const receipts: any[] = [];
+    try {
+      for (const entry of entries) {
+        const result = await mutation.mutateAsync(registrationPayload(entry));
+        saved++;
+        setReceiveQueue(entries.slice(saved));
+        receipts.push({
+          id: result.first_movement_id || result.id, action: 'receive', quantity: Number(entry.quantity), condition: entry.condition,
+          performed_by_name: profile?.full_name || 'Staff', tool_name: entry.name, tool_owner: entry.owner,
+          size_thread: entry.size_thread, material: entry.material, material_no: entry.material_no,
+          part_number: entry.part_number, work_order_numbers: entry.work_order_numbers.filter(Boolean),
+        });
+      }
+      setAction(null);
+      if (receipts.length) {
+        const receipt = toReceiptRequest(receipts[0]);
+        setReceipt({ ...receipt, items: receipts.map(move => toReceiptRequest(move).items[0]), quantity: receipts.reduce((sum, move) => sum + move.quantity, 0) });
+      }
+    } catch (error) {
+      setFormError(`${saved} of ${entries.length} tools signed in. ${error instanceof Error ? error.message : 'Unable to sign in remaining tools.'} Remaining tools are still listed below.`);
+    } finally {
+      setSavingQueue(false);
+    }
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -81,7 +124,15 @@ export default function ThirdPartyInventoryPage() {
     const quantity = Number(form.quantity);
     let payload: Record<string, unknown>;
     if (action === 'register') {
-      payload = { action: 'register', owner: form.owner, name: form.name, category: form.category, job_name: form.category === 'Job' ? form.job_name : '', quantity, size_thread: form.size_thread, material: form.material, model: form.model, material_no: form.material_no, part_number: form.part_number, work_order_numbers: form.work_order_numbers.slice(0, quantity), serial_number: form.serial_number, location: form.location, vehicle_number: form.vehicle_number, condition: form.condition, notes: form.notes, description: form.description };
+      if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'queue') {
+        setReceiveQueue(current => [...current, { ...form }]);
+        resetReceiveForm();
+        return;
+      }
+      const entries = [...receiveQueue, { ...form }];
+      resetReceiveForm();
+      await signInQueue(entries);
+      return;
     } else if (action === 'receive') {
       payload = { action, tool_id: selectedTool?.id, quantity, condition: form.condition, location: form.location, notes: form.notes };
     } else if (action === 'issue') {
@@ -98,14 +149,9 @@ export default function ThirdPartyInventoryPage() {
       const result = await mutation.mutateAsync(payload);
       const tool = selectedTool || result;
       const move = result?.first_movement_id ? (data?.movements || []).find(item => issueId(item) === result.first_movement_id) : result;
-      if (['register', 'receive', 'issue', 'return'].includes(action || '')) {
+      if (['receive', 'issue', 'return'].includes(action || '')) {
         const knownTool = tools.find(item => item.id === (move?.tool_id || tool?.id)) || tool;
-        const actionName = action === 'register' ? 'receive' : action;
-        const createdMove = action === 'register' ? {
-          id: result.first_movement_id || result.id, action: 'receive', quantity, condition: form.condition,
-          performed_by_name: profile?.full_name || 'Staff', tool_name: form.name, tool_owner: form.owner,
-          size_thread: form.size_thread, material: form.material, material_no: form.material_no, part_number: form.part_number, work_order_numbers: form.work_order_numbers.filter(Boolean),
-        } : { ...result, action: actionName, performed_by_name: profile?.full_name || 'Staff', tool_name: result.tool_name || knownTool?.name || 'Equipment', tool_owner: result.tool_owner || knownTool?.owner || '', size_thread: result.size_thread ?? knownTool?.size_thread ?? '', material: result.material ?? knownTool?.material ?? '', material_no: result.material_no ?? knownTool?.material_no ?? '', part_number: result.part_number ?? knownTool?.part_number ?? '' };
+        const createdMove = { ...result, action, performed_by_name: profile?.full_name || 'Staff', tool_name: result.tool_name || knownTool?.name || 'Equipment', tool_owner: result.tool_owner || knownTool?.owner || '', size_thread: result.size_thread ?? knownTool?.size_thread ?? '', material: result.material ?? knownTool?.material ?? '', material_no: result.material_no ?? knownTool?.material_no ?? '', part_number: result.part_number ?? knownTool?.part_number ?? '' };
         setReceipt(toReceiptRequest(createdMove));
       }
       setAction(null);
@@ -172,6 +218,14 @@ export default function ThirdPartyInventoryPage() {
       {action && <Modal title={modalTitle(action, selectedTool, selectedIssue)} onClose={closeForm}>
         <form onSubmit={submit} className="space-y-4">
           {action === 'register' && <>
+            {!!receiveQueue.length && <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50 p-3">
+              <p className="text-sm font-semibold text-[#0B3C6D]">Tools ready to sign in ({receiveQueue.length})</p>
+              {receiveQueue.map((entry, index) => <div key={index} className="flex items-center justify-between gap-3 rounded bg-white p-2 text-sm">
+                <span>{entry.name} · Qty {entry.quantity} · {entry.owner}</span>
+                <button type="button" disabled={savingQueue} onClick={() => setReceiveQueue(current => current.filter((_, i) => i !== index))} className="text-red-700">Remove</button>
+              </div>)}
+              <button type="button" disabled={savingQueue} onClick={() => { resetReceiveForm(); void signInQueue(receiveQueue); }} className="rounded-lg bg-[#0B3C6D] px-3 py-2 text-sm text-white disabled:opacity-60">Sign in queued tools</button>
+            </div>}
             <div className="grid gap-3 sm:grid-cols-2"><Field label="Owner / company *"><input required value={form.owner} onChange={e => setValue('owner', e.target.value)} className={inputClass}/></Field><Field label="Equipment name *"><input required value={form.name} onChange={e => setValue('name', e.target.value)} className={inputClass}/></Field><Field label="Category *"><select required value={form.category} onChange={e => setValue('category', e.target.value)} className={inputClass}><option value="">Select category</option><option value="No Job">No Job</option><option value="Job">Job</option></select></Field><Field label="Quantity received *"><input required type="number" min="1" value={form.quantity} onChange={e => { const quantity = Math.max(1, Number(e.target.value) || 1); setForm(current => ({ ...current, quantity: e.target.value, work_order_numbers: Array.from({ length: quantity }, (_, index) => current.work_order_numbers[index] || '') })); }} className={inputClass}/></Field><Field label="Size / thread"><input value={form.size_thread} onChange={e => setValue('size_thread', e.target.value)} className={inputClass}/></Field><Field label="Material"><select value={form.material} onChange={e => setValue('material', e.target.value)} className={inputClass}><option value="">Select material...</option>{['CHROME', 'HCHC', 'L80', 'NBR 90 DURO', 'NITRILE', 'STEEL', 'TEFLON'].map(material => <option key={material} value={material}>{material}</option>)}</select></Field><Field label="Model"><input value={form.model} onChange={e => setValue('model', e.target.value)} className={inputClass}/></Field><Field label="Material number"><input value={form.material_no} onChange={e => setValue('material_no', e.target.value)} className={inputClass}/></Field><Field label="Part number"><input value={form.part_number} onChange={e => setValue('part_number', e.target.value)} className={inputClass}/></Field><Field label="Serial number"><input value={form.serial_number} onChange={e => setValue('serial_number', e.target.value)} className={inputClass}/></Field><Field label="Storage location"><input value={form.location} onChange={e => setValue('location', e.target.value)} className={inputClass}/></Field><Field label="Vehicle number"><input value={form.vehicle_number} onChange={e => setValue('vehicle_number', e.target.value)} className={inputClass}/></Field><ConditionSelect value={form.condition} onChange={value => setValue('condition', value)} label="Condition on receipt *"/></div>
             {form.category === 'Job' && <Field label="Job name *"><input required value={form.job_name} onChange={e => setValue('job_name', e.target.value)} className={inputClass}/></Field>}
             <div className="space-y-2"><p className="text-sm font-medium text-gray-700">Work order numbers <span className="font-normal text-gray-500">(optional, one per unit)</span></p><div className="grid gap-2 sm:grid-cols-2">{form.work_order_numbers.map((workOrder, index) => <input key={index} value={workOrder} onChange={event => setForm(current => ({ ...current, work_order_numbers: current.work_order_numbers.map((value, itemIndex) => itemIndex === index ? event.target.value : value) }))} placeholder={`Unit ${index + 1} W/O (optional)`} className={inputClass}/>)}</div></div>
@@ -185,7 +239,7 @@ export default function ThirdPartyInventoryPage() {
           {action === 'adjust' && <><Field label="Available balance adjustment *"><input required type="number" step="1" value={form.quantity} onChange={e => setValue('quantity', e.target.value)} className={inputClass}/><span className="mt-1 block text-xs text-gray-500">Use a positive number to add available units or a negative number to remove them.</span></Field><Field label="Reason *"><textarea required value={form.reason} onChange={e => setValue('reason', e.target.value)} rows={3} className={inputClass}/></Field></>}
           {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
           {mutation.isError && !formError && <p role="alert" className="text-sm text-red-700">{mutation.error instanceof Error ? mutation.error.message : 'Unable to save movement.'}</p>}
-          <div className="flex justify-end gap-2 border-t border-gray-100 pt-3"><button type="button" disabled={mutation.isPending} onClick={closeForm} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700">Cancel</button><button type="submit" disabled={mutation.isPending} className="inline-flex items-center gap-2 rounded-lg bg-[#0B3C6D] px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{mutation.isPending && <Loader2 className="h-4 w-4 animate-spin"/>}{action === 'issue' ? 'Sign Out' : action === 'return' ? 'Sign In Return' : action === 'register' || action === 'receive' ? 'Sign In Equipment' : action === 'assess' ? 'Save Assessment' : 'Record Adjustment'}</button></div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-3"><button type="button" disabled={mutation.isPending || savingQueue} onClick={closeForm} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700">Cancel</button>{action === 'register' && <button type="submit" value="queue" disabled={savingQueue} className="rounded-lg border border-[#0B3C6D] px-4 py-2 text-sm text-[#0B3C6D]">Add Another Tool</button>}<button type="submit" disabled={mutation.isPending || savingQueue} className="inline-flex items-center gap-2 rounded-lg bg-[#0B3C6D] px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{(mutation.isPending || savingQueue) && <Loader2 className="h-4 w-4 animate-spin"/>}{action === 'issue' ? 'Sign Out' : action === 'return' ? 'Sign In Return' : action === 'register' ? 'Sign In All Tools' : action === 'receive' ? 'Sign In Equipment' : action === 'assess' ? 'Save Assessment' : 'Record Adjustment'}</button></div>
         </form>
       </Modal>}
 
