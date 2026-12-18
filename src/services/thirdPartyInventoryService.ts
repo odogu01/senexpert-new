@@ -118,7 +118,8 @@ export async function createThirdPartyMovement(input, actorId, ipAddress) {
         const responsible = responsibleId ? await db.collection('profiles').findOne({ _id: responsibleId }, { projection: { full_name: 1 }, session }) : null;
         if (!responsible) throw new Error('Select a valid responsible staff member');
         inc = { quantity_available: -input.quantity, quantity_issued: input.quantity, total_issued: input.quantity };
-        movement = { ...base, quantity: input.quantity, issued_to: input.issued_to.trim(), responsible_user_id: input.responsible_user_id, responsible_user_name: responsible.full_name, issued_condition: input.condition, location: input.location?.trim() || tool.location || '', expected_return_date: input.expected_return_date ? new Date(input.expected_return_date) : null, notes: input.notes?.trim() || '', returned_quantity: 0 };
+        const returnExpected = input.return_expected ?? !!input.expected_return_date;
+        movement = { ...base, quantity: input.quantity, issued_to: input.issued_to.trim(), responsible_user_id: input.responsible_user_id, responsible_user_name: responsible.full_name, issued_condition: input.condition, location: input.location?.trim() || tool.location || '', return_expected: returnExpected, expected_return_date: returnExpected && input.expected_return_date ? new Date(input.expected_return_date) : null, notes: input.notes?.trim() || '', returned_quantity: 0 };
       } else if (input.action === 'return') {
         const issueObjectId = objectId(mongodb, input.issue_movement_id);
         if (!issueObjectId) throw new Error('Invalid sign-out record selected');
