@@ -10,11 +10,8 @@ export async function submitContactForm(
   prevState: ContactFormState | null,
   formData: FormData,
 ): Promise<ContactFormState> {
-  const name = formData.get('name') as string;
-  const email = formData.get('email') as string;
-  const phone = formData.get('phone') as string;
-  const service = formData.get('service') as string;
-  const message = formData.get('message') as string;
+  const field = (key: string) => String(formData.get(key) || '').trim();
+  const name = field('name'), email = field('email'), phone = field('phone'), service = field('service'), message = field('message');
 
   // Validate required fields
   if (!name || !email || !message) {
@@ -26,13 +23,13 @@ export async function submitContactForm(
   if (!emailRegex.test(email)) {
     return { success: false, error: 'Please provide a valid email address.', submitted: false };
   }
+  if (name.length > 200 || email.length > 255 || phone.length > 100 || service.length > 200 || message.length > 5000) {
+    return { success: false, error: 'Please shorten the fields and try again.', submitted: false };
+  }
 
   try {
-    // In production, store in MongoDB or send email notification
-    console.log('[Contact Form Submission]', { name, email, phone, service, message, submittedAt: new Date().toISOString() });
-
-    // Simulate brief processing time
-    await new Promise(resolve => setTimeout(resolve, 500));
+    const { saveContactMessage } = await import('@/services/websiteWorkspaceService');
+    await saveContactMessage({ name, email, phone, service, message });
 
     return { success: true, submitted: true };
   } catch (error) {

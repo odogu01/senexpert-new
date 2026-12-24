@@ -9,11 +9,11 @@ async function fetchAlerts(unreadOnly = false): Promise<Alert[]> {
   return throwIfError<Alert[]>(await res.json());
 }
 
-export function useAlerts(unreadOnly = false) {
+export function useAlerts(unreadOnly = false, enabled = true) {
   return useQuery({
     queryKey: queryKeys.alerts.list(unreadOnly),
     queryFn: () => fetchAlerts(unreadOnly),
-    enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
+    enabled: enabled && typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
     refetchInterval: 60_000, // poll every minute for critical alerts
   });
 }

@@ -10,6 +10,8 @@ import type {
   Alert, FinancialRequest, AuditLog, ToolStatus, ToolRequestStatus,
   MaintenanceStatus, AlertType,
 } from '@/lib/database.types';
+import { inventoryYearAt, yearScope } from '@/lib/inventoryYear';
+import { inventoryIdentity } from '@/lib/inventoryIdentity';
 
 import {
   ToolRepository,
@@ -126,6 +128,7 @@ async function logAuditEvent(params: {
 // ============================================
 
 export async function getTools(filters?: {
+  inventory_year?: number;
   category?: string;
   status?: string;
   location?: string;
@@ -146,6 +149,7 @@ export async function getTools(filters?: {
 }
 
 export async function getToolQuantityTotalsByName(scope?: {
+  inventory_year?: number;
   created_by?: string;
   created_after?: string;
 }): Promise<{ success: boolean; data?: Array<{ name: string; quantity: number }>; error?: string }> {
@@ -159,6 +163,7 @@ export async function getToolQuantityTotalsByName(scope?: {
 }
 
 export async function getToolsPaginated(filters?: {
+  inventory_year?: number;
   category?: string;
   status?: string;
   location?: string;
@@ -197,7 +202,17 @@ export async function createTool(tool: ToolInsert, actingUserId?: string, ipAddr
     const qty = tool.quantity ?? 1;
     const workOrders = (tool.work_order_numbers || (tool.work_order_number ? [tool.work_order_number] : [])).map(value => value.trim()).filter(Boolean);
     if (workOrders.length > qty || new Set(workOrders).size !== workOrders.length) return { success: false, error: 'Enter no more than one unique work order number per unit' };
+    const identity = tool.asset_id?.trim() || tool.serial_number?.trim() ? inventoryIdentity(tool) : undefined;
+    if (identity) {
+      const collection = await toolRepo.getCollection();
+      const existing = await collection.findOne({ $and: [yearScope(inventoryYearAt()), { $or: [{ inventory_identity: identity }, ...(tool.asset_id ? [{ asset_id: { $regex: '^' + tool.asset_id.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', $options: 'i' } }] : [{ serial_number: { $regex: '^' + tool.serial_number.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', $options: 'i' } }])] }] });
+      if (existing) return { success: false, error: 'This asset or serial number is already registered for the year' };
+    }
     const newTool = await toolRepo.insertOne({
+      inventory_year: inventoryYearAt(),
+      ...(identity ? { inventory_identity: identity } : {}),
+      asset_id: tool.asset_id?.trim(), serial_number: tool.serial_number?.trim(), manufacturer: tool.manufacturer,
+      condition: tool.condition || 'unverified', ownership_type: tool.ownership_type || 'company', assigned_to: tool.assigned_to,
       name: tool.name,
       work_order_number: '',
       work_order_numbers: workOrders,
@@ -242,6 +257,7 @@ export async function updateTool(id: string, updates: ToolUpdate, actingUserId?:
   try {
     // Capture old values BEFORE the update for audit logging
     const oldTool = await toolRepo.findById(id).catch(() => null) as any;
+    if (!oldTool || (oldTool.inventory_year ?? (oldTool.created_at && inventoryYearAt(new Date(oldTool.created_at)))) !== inventoryYearAt()) return { success: false, error: 'Historical tools require a controlled correction' };
 
     // Never allow initial_quantity to be changed via update
     const { initial_quantity, ...safeUpdates } = updates as any;
@@ -275,6 +291,8 @@ export async function updateTool(id: string, updates: ToolUpdate, actingUserId?:
 
 export async function deleteTool(id: string, actingUserId?: string, ipAddress?: string): Promise<{ success: boolean; error?: string }> {
   try {
+    const existing = await toolRepo.findById(id);
+    if (!existing || (existing.inventory_year ?? (existing.created_at && inventoryYearAt(new Date(existing.created_at)))) !== inventoryYearAt()) return { success: false, error: 'Historical tools cannot be deleted' };
     const oldTool = await toolRepo.deleteOneWithDoc(id);
     if (!oldTool) return { success: false, error: 'Tool not found' };
 
@@ -294,7 +312,7 @@ export async function deleteTool(id: string, actingUserId?: string, ipAddress?: 
   }
 }
 
-export async function getCategories(filters?: { created_by?: string; created_after?: string }): Promise<{ success: boolean; data?: string[]; error?: string }> {
+export async function getCategories(filters?: { created_by?: string; created_after?: string; inventory_year?: number }): Promise<{ success: boolean; data?: string[]; error?: string }> {
   try {
     const categories = await toolRepo.getCategories(filters);
     return { success: true, data: categories };
@@ -304,7 +322,7 @@ export async function getCategories(filters?: { created_by?: string; created_aft
   }
 }
 
-export async function getLocations(filters?: { created_by?: string; created_after?: string }): Promise<{ success: boolean; data?: string[]; error?: string }> {
+export async function getLocations(filters?: { created_by?: string; created_after?: string; inventory_year?: number }): Promise<{ success: boolean; data?: string[]; error?: string }> {
   try {
     const locations = await toolRepo.getLocations(filters);
     return { success: true, data: locations };
@@ -330,6 +348,7 @@ export async function getToolRequestById(id: string): Promise<{ success: boolean
 }
 
 export async function getToolRequests(filters?: {
+  inventory_year?: number;
   status?: string;
   movement_type?: string;
   requested_by?: string;
@@ -384,6 +403,7 @@ export async function createToolRequest(request: {
     const ref_number = `SEG/${String(nextNum).padStart(6, '0')}`;
 
     const insertData: Record<string, unknown> = {
+      inventory_year: inventoryYearAt(),
       ref_number,
       tool_id: request.tool_id || '',
       movement_type: request.movement_type,
@@ -404,6 +424,10 @@ export async function createToolRequest(request: {
     };
 
     // Store multi-tool items for outgoing requests
+    if (request.movement_type === 'outgoing' && !request.items?.length) {
+      const tool = request.tool_id ? await toolRepo.findById(request.tool_id) : null;
+      if (!tool || (tool.inventory_year ?? (tool.created_at && inventoryYearAt(new Date(tool.created_at)))) !== inventoryYearAt()) return { success: false, error: 'Only active year tools can be requested' };
+    }
     if (request.items && request.items.length > 0) {
       if (request.movement_type === 'outgoing') {
         for (const item of request.items) {
@@ -412,6 +436,7 @@ export async function createToolRequest(request: {
             return { success: false, error: 'Work order selections must be unique and cannot exceed the item quantity' };
           }
           const inventoryTool = await toolRepo.findById(item.tool_id);
+          if (!inventoryTool || (inventoryTool.inventory_year ?? (inventoryTool.created_at && inventoryYearAt(new Date(inventoryTool.created_at)))) !== inventoryYearAt()) return { success: false, error: 'Only active year tools can be requested' };
           if (!inventoryTool || inventoryTool.quantity < item.quantity) return { success: false, error: `Insufficient available inventory for ${item.tool_name || 'a selected tool'}` };
           const availableWos: string[] = inventoryTool.work_order_numbers || (inventoryTool.work_order_number ? [inventoryTool.work_order_number] : []);
           const requiredWos = Math.min(item.quantity, availableWos.length);
@@ -576,6 +601,8 @@ export async function updateToolRequestStatus(
         const items = rawItems?.length ? rawItems : oldRequest.tool_id ? [{ tool_id: oldRequest.tool_id, quantity: oldRequest.quantity }] : [];
 
         if (status === 'approved' && oldRequest.movement_type === 'outgoing') {
+          const requestYear = (oldRequest as any).inventory_year ?? inventoryYearAt(new Date(oldRequest.created_at));
+          if (requestYear !== inventoryYearAt()) throw new Error('Historical requests require annual reconciliation before approval');
           for (const item of items) {
             let toolId: any;
             try { toolId = new mongodb.ObjectId(item.tool_id); } catch { throw new Error('Invalid tool in request'); }
@@ -583,6 +610,7 @@ export async function updateToolRequestStatus(
             if (selectedWos.length > item.quantity || new Set(selectedWos).size !== selectedWos.length) throw new Error('Invalid work order selection');
             const currentTool = await db.collection('tools').findOne({ _id: toolId }, { session });
             if (!currentTool) throw new Error('Tool not found');
+            if ((currentTool.inventory_year ?? (currentTool.created_at && inventoryYearAt(currentTool.created_at))) !== requestYear) throw new Error('Tool belongs to a different inventory year');
             const currentWos: string[] = Array.isArray(currentTool.work_order_numbers) ? currentTool.work_order_numbers : (currentTool.work_order_number ? [currentTool.work_order_number] : []);
             const requiredWos = Math.min(Number(item.quantity), currentWos.length);
             if (selectedWos.length !== requiredWos || selectedWos.some((workOrder: string) => !currentWos.includes(workOrder))) throw new Error('Work orders changed or no longer match the requested quantity');
@@ -613,6 +641,8 @@ export async function updateToolRequestStatus(
             { $inc: { return_revision: 1 } }, { session, returnDocument: 'after' },
           );
           if (!source) throw new Error('Approved outgoing transaction not found');
+          const sourceYear = source.inventory_year ?? (source.created_at && inventoryYearAt(source.created_at));
+          if (!sourceYear) throw new Error('Original inventory year requires verification');
           const dispatched = source.items?.length ? source.items : [{ tool_id: source.tool_id, quantity: source.quantity }];
           const prior = await db.collection('tool_requests').find({ return_of_request_id: oldRequest.return_of_request_id, status: 'approved', _id: { $ne: requestId } }, { session }).toArray();
           const remaining = new Map<string, number>();
@@ -629,8 +659,15 @@ export async function updateToolRequestStatus(
           for (const item of items) {
             let toolId: any;
             try { toolId = new mongodb.ObjectId(item.tool_id); } catch { throw new Error('Invalid tool in request'); }
+            if (sourceYear !== inventoryYearAt()) {
+              // Cross-year returns require a verified carry-forward record. Keep the original dispatch intact.
+              const { findLinkedInventoryTool } = await import('./annualInventoryService');
+              const carried = await findLinkedInventoryTool(item.tool_id, inventoryYearAt(), session);
+              if (!carried) throw new Error('Cross-year return requires an approved carry-forward of the original tool');
+              toolId = carried._id;
+            }
             const restored = await db.collection('tools').updateOne(
-              { _id: toolId },
+              { _id: toolId, ...yearScope(sourceYear === inventoryYearAt() ? sourceYear : inventoryYearAt()) },
               { $inc: { quantity: item.quantity }, ...(item.work_order_numbers?.length ? { $addToSet: { work_order_numbers: { $each: item.work_order_numbers } } } : {}), $set: { status: 'available', updated_at: now } },
               { session },
             );
@@ -639,9 +676,12 @@ export async function updateToolRequestStatus(
         }
 
         if (status === 'approved' && oldRequest.new_tool_data && oldRequest.movement_type === 'incoming') {
+          const incomingYear = (oldRequest as any).inventory_year ?? inventoryYearAt(new Date(oldRequest.created_at));
+          if (incomingYear !== inventoryYearAt()) throw new Error('Historical receipts require reconciliation before approval');
           const toolData = oldRequest.new_tool_data as Record<string, unknown>;
           await db.collection('tools').insertOne({
             _id: new mongodb.ObjectId(),
+            inventory_year: (oldRequest as any).inventory_year ?? inventoryYearAt(),
             name: toolData.name || '', work_order_number: '', work_order_numbers: Array.isArray(toolData.work_order_numbers) ? toolData.work_order_numbers : (toolData.work_order_number ? [toolData.work_order_number] : []),
             size_thread: toolData.size_thread || '', material: typeof toolData.material === 'string' && toolData.material.toUpperCase() === 'L-80' ? 'L80' : typeof toolData.material === 'string' && toolData.material.toUpperCase() === 'CR-L80' ? 'CHROME' : toolData.material || '', model: toolData.model || '',
             material_no: toolData.material_no || '', part_number: toolData.part_number || '',
@@ -689,7 +729,7 @@ export async function updateToolRequestStatus(
   }
 }
 
-export async function getToolAttributeOptions(search?: string, scope?: { created_by?: string; created_after?: string }) {
+export async function getToolAttributeOptions(search?: string, scope?: { created_by?: string; created_after?: string; inventory_year?: number }) {
   try {
     return { success: true, data: await toolRepo.getAttributeOptions(search, scope) };
   } catch (error) {
@@ -710,6 +750,8 @@ export async function editPendingToolRequest(
     if (!oldRequest) return { success: false, error: 'Request not found' };
     if (oldRequest.status !== 'pending') return { success: false, error: 'Only pending requests can be edited' };
     if (oldRequest.movement_type !== 'outgoing') return { success: false, error: 'Only outgoing tool requests can be edited during approval' };
+    const requestYear = (oldRequest as any).inventory_year ?? (oldRequest.created_at && inventoryYearAt(new Date(oldRequest.created_at)));
+    if (requestYear !== inventoryYearAt()) return { success: false, error: 'Historical requests require controlled reissue' };
 
     const { connectToDatabase, getDatabase } = await import('@/lib/mongodb');
     const mongodb = await import('mongodb');
@@ -722,7 +764,7 @@ export async function editPendingToolRequest(
     for (const item of changes.items) {
       let toolId: any;
       try { toolId = new mongodb.ObjectId(item.tool_id); } catch { return { success: false, error: 'Select a valid inventory tool for every item' }; }
-      const tool = await db.collection('tools').findOne({ _id: toolId, quantity: { $gte: item.quantity } });
+      const tool = await db.collection('tools').findOne({ _id: toolId, quantity: { $gte: item.quantity }, ...yearScope(requestYear) });
       if (!tool) return { success: false, error: `Insufficient available inventory for ${item.tool_name || 'a selected tool'}` };
       const availableWos: string[] = Array.isArray(tool.work_order_numbers) ? tool.work_order_numbers : (tool.work_order_number ? [tool.work_order_number] : []);
       const selectedWos = item.work_order_numbers || ((item as any).work_order_number ? [(item as any).work_order_number] : []);
@@ -913,15 +955,16 @@ export async function getDashboardStats(): Promise<{
   error?: string;
 }> {
   try {
-    const tools = await toolRepo.findRaw({});
+    const tools = await toolRepo.findRaw(yearScope(inventoryYearAt()));
 
     const totalTools = tools.reduce((sum: number, t: any) => sum + t.quantity, 0);
-    const available = tools.filter((t: any) => t.status === 'available').length;
-    const inUse = tools.filter((t: any) => t.status === 'in_use').length;
-    const maintenance = tools.filter((t: any) => t.status === 'maintenance').length;
+    const unitsWithStatus = (...statuses: string[]) => tools.filter((t: any) => statuses.includes(t.status)).reduce((sum: number, t: any) => sum + Number(t.quantity || 0), 0);
+    const available = unitsWithStatus('available');
+    const inUse = unitsWithStatus('in_use', 'rentals');
+    const maintenance = unitsWithStatus('maintenance');
     const lowStock = tools.filter((t: any) => t.quantity <= (t.min_quantity || 1)).length;
 
-    const pendingRequests = await toolRequestRepo.countDocuments({ status: 'pending' });
+    const pendingRequests = await toolRequestRepo.countDocuments({ $and: [yearScope(inventoryYearAt()), { status: 'pending' }] });
 
     const sevenDaysFromNow = new Date();
     sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);

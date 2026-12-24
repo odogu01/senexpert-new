@@ -7,6 +7,7 @@ import type { Tool, ToolStatus } from '@/lib/database.types';
 // ───────── Queries ─────────
 
 export interface ToolFilters {
+  year?: number;
   category?: string;
   status?: string;
   location?: string;
@@ -25,6 +26,7 @@ export interface PaginatedFilters extends ToolFilters {
 
 async function fetchTools(filters?: ToolFilters): Promise<Tool[]> {
   const params = new URLSearchParams();
+  if (filters?.year) params.set('year', String(filters.year));
   if (filters?.category) params.set('category', filters.category);
   if (filters?.status) params.set('status', filters.status);
   if (filters?.location) params.set('location', filters.location);
@@ -37,11 +39,11 @@ async function fetchTools(filters?: ToolFilters): Promise<Tool[]> {
   return throwIfError<Tool[]>(await res.json());
 }
 
-export function useTools(filters?: ToolFilters) {
+export function useTools(filters?: ToolFilters, enabled = true) {
   return useQuery({
     queryKey: queryKeys.tools.list(filters as Record<string, string | undefined>),
     queryFn: () => fetchTools(filters),
-    enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
+    enabled: enabled && typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
   });
 }
 
@@ -54,6 +56,7 @@ interface PaginatedResult {
 
 async function fetchToolsPaginated(filters?: PaginatedFilters): Promise<PaginatedResult> {
   const params = new URLSearchParams();
+  if (filters?.year) params.set('year', String(filters.year));
   if (filters?.category) params.set('category', filters.category);
   if (filters?.status) params.set('status', filters.status);
   if (filters?.location) params.set('location', filters.location);
@@ -102,29 +105,29 @@ export function useToolById(id: string | undefined) {
   });
 }
 
-async function fetchCategories(): Promise<string[]> {
-  const res = await fetch('/api/tools?categories=true', { headers: getAuthHeaders() });
+async function fetchCategories(year?: number): Promise<string[]> {
+  const res = await fetch(`/api/tools?categories=true${year ? `&year=${year}` : ''}`, { headers: getAuthHeaders() });
   return throwIfError<string[]>(await res.json());
 }
 
-export function useCategories() {
+export function useCategories(year?: number) {
   return useQuery({
-    queryKey: queryKeys.tools.categories,
-    queryFn: fetchCategories,
+    queryKey: [...queryKeys.tools.categories, year],
+    queryFn: () => fetchCategories(year),
     staleTime: 10 * 60 * 1000, // categories change rarely
     enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
   });
 }
 
-async function fetchLocations(): Promise<string[]> {
-  const res = await fetch('/api/tools?locations=true', { headers: getAuthHeaders() });
+async function fetchLocations(year?: number): Promise<string[]> {
+  const res = await fetch(`/api/tools?locations=true${year ? `&year=${year}` : ''}`, { headers: getAuthHeaders() });
   return throwIfError<string[]>(await res.json());
 }
 
-export function useLocations() {
+export function useLocations(year?: number) {
   return useQuery({
-    queryKey: [...queryKeys.tools.all, 'locations'] as const,
-    queryFn: fetchLocations,
+    queryKey: [...queryKeys.tools.all, 'locations', year] as const,
+    queryFn: () => fetchLocations(year),
     staleTime: 10 * 60 * 1000,
     enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
   });

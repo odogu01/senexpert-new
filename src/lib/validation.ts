@@ -28,6 +28,9 @@ export const loginSchema = z.object({
 // ============================================
 export const createToolSchema = z.object({
   name: z.string().min(1, 'Name is required').max(200),
+  asset_id: z.string().max(100).optional(), serial_number: z.string().max(100).optional(),
+  manufacturer: z.string().max(150).optional(), condition: z.enum(['good','damaged','under_maintenance','unserviceable','condemned','unverified']).optional(),
+  ownership_type: z.enum(['company','client','rented','borrowed','third_party']).optional(), assigned_to: z.string().max(200).optional(),
   work_order_number: z.string().max(100).optional().default(''),
   work_order_numbers: z.array(z.string().max(100)).optional(),
   size_thread: z.string().max(50).optional(),
@@ -93,6 +96,9 @@ export const thirdPartyMovementSchema = z.discriminatedUnion('action', [
 ]).refine(value => value.action !== 'issue' || value.return_expected !== true || !!value.expected_return_date, { message: 'Expected return date is required', path: ['expected_return_date'] });
 
 export const updateToolSchema = z.object({
+  asset_id: z.string().max(100).optional(), serial_number: z.string().max(100).optional(),
+  manufacturer: z.string().max(150).optional(), condition: z.enum(['good','damaged','under_maintenance','unserviceable','condemned','unverified']).optional(),
+  ownership_type: z.enum(['company','client','rented','borrowed','third_party']).optional(), assigned_to: z.string().max(200).optional(),
   name: z.string().min(1).max(200).optional(),
   work_order_number: z.string().max(100).optional(),
   work_order_numbers: z.array(z.string().max(100)).optional(),

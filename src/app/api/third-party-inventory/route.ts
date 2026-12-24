@@ -4,6 +4,7 @@ import { validate, createThirdPartyEquipmentSchema, thirdPartyMovementSchema, up
 import { applyRateLimit } from '@/lib/rateLimit';
 import { isAuthFailure, requireActiveUser, requireRole } from '@/lib/apiAuth';
 import { roles } from '@/lib/permissions';
+import { inventoryYearAt, parseInventoryYear } from '@/lib/inventoryYear';
 
 function clientIp(request: NextRequest) {
   return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || undefined;
@@ -17,7 +18,10 @@ export async function GET(request: NextRequest) {
     if (isAuthFailure(auth)) return auth;
     const denied = requireRole(auth, [...roles.thirdPartyReaders]);
     if (denied) return denied;
-    return NextResponse.json(await listThirdPartyInventory());
+    const year = request.nextUrl.searchParams.has('year') ? parseInventoryYear(request.nextUrl.searchParams.get('year')) : inventoryYearAt();
+    if (!year || year > inventoryYearAt()) return NextResponse.json({ success: false, error: 'Invalid year' }, { status: 400 });
+    if (year !== inventoryYearAt() && !['super_admin','admin','dev'].includes(auth.role)) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    return NextResponse.json(await listThirdPartyInventory(year));
   } catch (error) {
     console.error('Third-party inventory GET error:', error);
     return NextResponse.json({ success: false, error: { message: 'Unable to load third-party inventory' } }, { status: 500 });

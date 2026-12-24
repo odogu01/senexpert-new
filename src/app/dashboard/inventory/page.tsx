@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Download, Plus, X, Eye, Edit, Trash2, HelpCircle, ArrowUpDown } from 'lucide-react';
 import { useToolsPaginated, useCategories, useLocations, useCreateTool, useUpdateTool, useDeleteTool, useProfile, useCreateToolRequest } from '@/hooks/api';
 import { getAuthHeaders } from '@/lib/query';
+import { downloadAnnualWorkbook } from '@/lib/annualInventoryExport';
 import StatusBadge from '@/components/dashboard/StatusBadge';
 import PaginationBar from '@/components/dashboard/PaginationBar';
 import type { Tool, ToolStatus, ToolInsert } from '@/lib/database.types';
@@ -32,6 +33,13 @@ const createEmptyToolForm = (): ToolInsert => ({
 });
 
 export default function InventoryPage() {
+  const [selectedYear, setSelectedYear] = useState<number | undefined>();
+  const { data: annual } = useQuery({ queryKey: ['inventory-years'], queryFn: async () => {
+    const response = await fetch('/api/annual-inventory', { headers: getAuthHeaders() });
+    const json = await response.json();
+    if (!json.success) throw new Error('Unable to load inventory years');
+    return json.data as { active: number; years: Array<{ year: number; status: string }> };
+  }, enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token') });
   const searchParams = useSearchParams();
   const { data: profile, isLoading: profileLoading } = useProfile();
   const { mutateAsync: createTool } = useCreateTool();
@@ -65,10 +73,12 @@ export default function InventoryPage() {
   // Read initial status filter from URL search params (e.g. ?status=available)
   useEffect(() => {
     const status = searchParams.get('status');
+    setSearchQuery(searchParams.get('search') || '');
     if (status && ['available', 'in_use', 'maintenance', 'retired'].includes(status)) {
       setStatusFilter(status as ToolStatus);
     }
-  }, []);
+  }, [searchParams]);
+
 
   // Debounce search — only fire API request 300ms after user stops typing
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -90,14 +100,49 @@ export default function InventoryPage() {
   // Fix #1: operators can now edit/delete — but only tools they created (server enforces ownership).
   const canEditTool = userRole === 'super_admin' || userRole === 'admin' || userRole === 'operator' || userRole === 'dev';
   const canDeleteTool = userRole === 'super_admin' || userRole === 'admin' || userRole === 'operator' || userRole === 'dev';
+  useEffect(() => {
+    if (searchParams.get('action') === 'add' && canAddTool && !profileLoading) setIsAddModalOpen(true);
+  }, [searchParams, canAddTool, profileLoading]);
+  const historical = !!selectedYear && !!annual && selectedYear !== annual.active;
+  const canChangeStock = !historical;
+  const displayYear = selectedYear || annual?.active;
+  const [exportError, setExportError] = useState('');
+  const exportInventory = async () => {
+    setExportError('');
+    try {
+      const params = new URLSearchParams({ limit: '100', page: '1' });
+      if (displayYear) params.set('year', String(displayYear));
+      for (const [key, value] of Object.entries({ search: debouncedSearch, status: statusFilter === 'all' ? '' : statusFilter, category: categoryFilter === 'all' ? '' : categoryFilter, location: locationFilter === 'all' ? '' : locationFilter, size_thread: sizeThreadFilter, material: materialFilter })) if (value) params.set(key, value);
+      const records: Tool[] = [];
+      for (let page = 1; ; page++) {
+        params.set('page', String(page));
+        const res = await fetch(`/api/tools?${params}`, { headers: getAuthHeaders() });
+        const json = await res.json();
+        if (!json.success) throw new Error('Unable to export inventory');
+        records.push(...(json.data || []));
+        if (!json.data?.length || records.length >= json.total) break;
+      }
+      downloadAnnualWorkbook([['Inventory year', displayYear], ['Tool','Asset ID','Serial number','Part number','Size/thread','Material','Quantity','Status','Location','Work orders'], ...records.map(t => [t.name,t.asset_id,t.serial_number,t.part_number,t.size_thread,t.material,t.quantity,t.status,t.location,(t.work_order_numbers || []).join(', ')])], `inventory-${displayYear}`);
+    } catch (error) { setExportError(error instanceof Error ? error.message : 'Unable to export inventory'); }
+  };
+  const { data: annualStats } = useQuery({
+    queryKey: ['annual-inventory-stats', displayYear],
+    enabled: !!displayYear && canViewAllInventory,
+    queryFn: async () => {
+      const res = await fetch(`/api/annual-inventory?stats=${displayYear}`, { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!json.success) throw new Error('Unable to load inventory statistics');
+      return json.data as Record<string, number>;
+    },
+  });
 
   // ───── Admin: categories/locations for filter dropdowns (lightweight distinct queries) ─────
-  const { data: categories = [] } = useCategories();
-  const { data: locations = [] } = useLocations();
+  const { data: categories = [] } = useCategories(displayYear);
+  const { data: locations = [] } = useLocations(displayYear);
   const { data: quantityTotals = [] } = useQuery({
-    queryKey: ['tools', 'quantity-totals-by-name'],
+    queryKey: ['tools', 'quantity-totals-by-name', displayYear],
     queryFn: async () => {
-      const res = await fetch('/api/tools?quantityTotals=true', { headers: getAuthHeaders() });
+      const res = await fetch(`/api/tools?quantityTotals=true${displayYear ? `&year=${displayYear}` : ''}`, { headers: getAuthHeaders() });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || 'Failed to load tool quantity totals');
       return json.data as Array<{ name: string; quantity: number }>;
@@ -110,9 +155,10 @@ export default function InventoryPage() {
     [quantityTotals],
   );
   const { data: attributeOptions } = useQuery({
-    queryKey: ['tools', 'filter-options', debouncedSearch],
+    queryKey: ['tools', 'filter-options', debouncedSearch, displayYear],
     queryFn: async () => {
       const params = new URLSearchParams({ filterOptions: 'true', search: debouncedSearch });
+      if (displayYear) params.set('year', String(displayYear));
       const res = await fetch(`/api/tools?${params}`, { headers: getAuthHeaders() });
       const json = await res.json();
       if (!json.success) throw new Error(json.error?.message || 'Failed to load filter options');
@@ -159,6 +205,7 @@ export default function InventoryPage() {
     if (!canViewAllInventory) return undefined;
     const sortStr = sortOrder === 'desc' ? `-${sortBy}` : sortBy;
     return {
+      year: selectedYear || annual?.active,
       search: debouncedSearch || undefined,
       status: statusFilter !== 'all' ? statusFilter : undefined,
       category: categoryFilter !== 'all' ? categoryFilter : undefined,
@@ -169,7 +216,7 @@ export default function InventoryPage() {
       page: currentPage,
       limit: itemsPerPage,
     };
-  }, [canViewAllInventory, debouncedSearch, statusFilter, categoryFilter, locationFilter, sizeThreadFilter, materialFilter, currentPage, sortBy, sortOrder]);
+  }, [canViewAllInventory, debouncedSearch, statusFilter, categoryFilter, locationFilter, sizeThreadFilter, materialFilter, currentPage, sortBy, sortOrder, selectedYear, annual?.active]);
   const { data: paginated, isLoading: paginatedLoading, isError: paginatedError, error: paginatedErrorDetail, refetch: refetchPaginated } = useToolsPaginated(paginatedFilters);
 
   // Admins: server-paginated tools. Operators: client-paginated from operatorTools.
@@ -288,6 +335,8 @@ export default function InventoryPage() {
         id: editingTool.id,
         data: {
           name: editForm.name,
+          asset_id: editForm.asset_id, serial_number: editForm.serial_number, manufacturer: editForm.manufacturer,
+          condition: editForm.condition, ownership_type: editForm.ownership_type, assigned_to: editForm.assigned_to,
       work_order_number: '',
       work_order_numbers: editForm.work_order_numbers || [],
           size_thread: editForm.size_thread,
@@ -333,11 +382,11 @@ export default function InventoryPage() {
           <p className="text-gray-500 mt-1 text-sm lg:text-base">Manage and track all your industrial tools</p>
         </div>
         <div className="flex items-center gap-2 lg:gap-3">
-          <button className="flex items-center gap-2 px-3 lg:px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm lg:text-base">
+          <button onClick={() => void exportInventory()} className="flex items-center gap-2 px-3 lg:px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm lg:text-base">
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">Export</span>
           </button>
-          {canAddTool && (
+          {canAddTool && canChangeStock && (
             <button
               onClick={() => {
                 setQueuedTools([]);
@@ -353,6 +402,22 @@ export default function InventoryPage() {
           )}
         </div>
       </div>
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
+
+      {annual && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <label className="text-sm font-semibold text-gray-700" htmlFor="inventory-year">Inventory Year</label>
+        <select id="inventory-year" value={selectedYear || annual.active} onChange={e => { setSelectedYear(Number(e.target.value)); setCurrentPage(1); }} className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+          {annual.years.map(item => <option key={item.year} value={item.year}>{item.year} — {item.status === 'active' ? 'Active Inventory' : 'Historical Inventory'}</option>)}
+        </select>
+        {historical && <span className="text-sm text-amber-700">Historical inventory · Read only</span>}
+        {canViewAllInventory && <a href="/dashboard/annual-reconciliation" className="ml-auto text-sm font-medium text-[#0B3C6D] hover:underline">Annual Reconciliation</a>}
+      </div>}
+      {annual && selectedYear !== undefined && selectedYear === annual.active && <span className="sr-only">Active inventory selected</span>}
+      {annualStats && <section aria-label="Annual inventory statistics" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {([['Registered records','registered'],['Available units','available'],['Issued units','issued'],['Under maintenance','maintenance'],['Damaged / quarantined','damaged'],['Company-owned units','company'],['Third-party units','thirdParty'],['Pending requests','pendingRequests']] as const).map(([label,key]) =>
+          <div key={key} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"><p className="text-xs text-gray-500">{label}</p><p className="text-xl font-semibold text-[#0B3C6D]">{annualStats[key]}</p></div>
+        )}
+      </section>}
 
       {/* Filters */}
       <div className="bg-white rounded-xl p-3 lg:p-4 shadow-sm border border-gray-100">
@@ -499,7 +564,7 @@ export default function InventoryPage() {
               {inventoryError ? (
                 <tr><td colSpan={12} className="px-6 py-12 text-center text-gray-500">Inventory data is temporarily unavailable.</td></tr>
               ) : paginatedTools.length === 0 ? (
-                <tr><td colSpan={12} className="px-6 py-12 text-center text-gray-500">No tools match the current inventory filters.</td></tr>
+                <tr><td colSpan={12} className="px-6 py-12 text-center text-gray-500">{annualStats?.registered === 0 ? `Your ${displayYear} inventory is ready. Register a tool or review previous years in Annual Reconciliation.` : 'No tools match the current inventory filters.'}</td></tr>
               ) : paginatedTools.map((tool, index) => (
                 <motion.tr
                   key={tool.id}
@@ -523,12 +588,12 @@ export default function InventoryPage() {
                           <button onClick={() => setSelectedTool(tool)} className="p-2 text-gray-500 hover:text-[#0B3C6D] hover:bg-gray-100 rounded-lg">
                             <Eye className="w-4 h-4" />
                           </button>
-                          {canEditTool && (
+                          {canEditTool && canChangeStock && (
                             <button onClick={() => openEditModal(tool)} className="p-2 text-gray-500 hover:text-[#0B3C6D] hover:bg-gray-100 rounded-lg">
                               <Edit className="w-4 h-4" />
                             </button>
                           )}
-                          {canDeleteTool && (
+                          {canDeleteTool && canChangeStock && (
                             <button onClick={() => handleDeleteTool(tool.id)} className="p-2 text-gray-500 hover:text-red-600 hover:bg-gray-100 rounded-lg">
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -579,12 +644,12 @@ export default function InventoryPage() {
                       <button onClick={() => setSelectedTool(tool)} className="p-2 text-gray-400 hover:text-[#0B3C6D] hover:bg-gray-100 rounded-lg transition-colors">
                         <Eye className="w-4 h-4" />
                       </button>
-                      {canEditTool && (
+                      {canEditTool && canChangeStock && (
                         <button onClick={() => openEditModal(tool)} className="p-2 text-gray-400 hover:text-[#0B3C6D] hover:bg-gray-100 rounded-lg transition-colors">
                           <Edit className="w-4 h-4" />
                         </button>
                       )}
-                      {canDeleteTool && (
+                      {canDeleteTool && canChangeStock && (
                         <button onClick={() => handleDeleteTool(tool.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-gray-100 rounded-lg transition-colors">
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -719,6 +784,12 @@ export default function InventoryPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">Tool Name *</label>
                     <input type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0B3C6D]/20" required />
                   </div>
+                  {(['asset_id','serial_number','manufacturer','assigned_to'] as const).map(key => <div key={key}>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{{ asset_id: 'Asset ID', serial_number: 'Serial number', manufacturer: 'Manufacturer', assigned_to: 'Assigned personnel' }[key]}</label>
+                    <input value={editForm[key] || ''} onChange={e => setEditForm({ ...editForm, [key]: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2" />
+                  </div>)}
+                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Condition</label><select value={editForm.condition || 'unverified'} onChange={e => setEditForm({ ...editForm, condition: e.target.value })} className="w-full rounded-lg border px-4 py-2">{['unverified','good','damaged','under_maintenance','unserviceable','condemned'].map(v => <option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></div>
+                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Ownership</label><select value={editForm.ownership_type || 'company'} onChange={e => setEditForm({ ...editForm, ownership_type: e.target.value })} className="w-full rounded-lg border px-4 py-2">{['company','client','rented','borrowed','third_party'].map(v => <option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Size/Thread</label>
                     <input type="text" value={editForm.size_thread} onChange={(e) => setEditForm({ ...editForm, size_thread: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0B3C6D]/20" />
@@ -854,6 +925,12 @@ export default function InventoryPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">Tool Name *</label>
                     <input type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0B3C6D]/20" required />
                   </div>
+                  {(['asset_id','serial_number','manufacturer','assigned_to'] as const).map(key => <div key={key}>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{{ asset_id: 'Asset ID', serial_number: 'Serial number', manufacturer: 'Manufacturer', assigned_to: 'Assigned personnel' }[key]}</label>
+                    <input value={editForm[key] || ''} onChange={e => setEditForm({ ...editForm, [key]: e.target.value })} className="w-full rounded-lg border border-gray-300 px-4 py-2" />
+                  </div>)}
+                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Condition</label><select value={editForm.condition || 'unverified'} onChange={e => setEditForm({ ...editForm, condition: e.target.value })} className="w-full rounded-lg border px-4 py-2">{['unverified','good','damaged','under_maintenance','unserviceable','condemned'].map(v => <option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></div>
+                  <div><label className="block text-sm font-medium text-gray-700 mb-1">Ownership</label><select value={editForm.ownership_type || 'company'} onChange={e => setEditForm({ ...editForm, ownership_type: e.target.value })} className="w-full rounded-lg border px-4 py-2">{['company','client','rented','borrowed','third_party'].map(v => <option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Size/Thread</label>
                     <input type="text" value={editForm.size_thread || ''} onChange={(e) => setEditForm({ ...editForm, size_thread: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0B3C6D]/20" />

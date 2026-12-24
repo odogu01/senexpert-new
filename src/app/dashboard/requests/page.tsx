@@ -14,7 +14,14 @@ import PrintReceipt from '@/components/dashboard/PrintReceipt';
 import type { ToolRequest, Tool } from '@/lib/database.types';
 
 export default function RequestsPage() {
-  const { data: requests = [] } = useToolRequests();
+  const [requestYear, setRequestYear] = useState<number>();
+  const { data: requests = [] } = useToolRequests(requestYear ? { year: String(requestYear) } : undefined);
+  const { data: annualYears } = useQuery({ queryKey: ['inventory-years'], queryFn: async () => {
+    const response = await fetch('/api/annual-inventory', { headers: getAuthHeaders() });
+    const json = await response.json();
+    if (!json.success) throw new Error('Unable to load years');
+    return json.data as { active: number; years: Array<{ year: number; status: string }> };
+  }, enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token') });
   const { data: tools = [] } = useTools();
   const { data: profile } = useProfile();
 
@@ -509,6 +516,10 @@ export default function RequestsPage() {
       </div>
 
       {/* Stats Cards */}
+      {annualYears && ['super_admin','admin','dev'].includes(profile?.role || '') && <div className="rounded-xl border bg-white p-4">
+        <label className="text-sm font-medium">Transaction year <select className="ml-2 rounded-lg border px-3 py-2" value={requestYear || annualYears.active} onChange={e => { setRequestYear(Number(e.target.value)); setIncomingPage(1); setOutgoingPage(1); }}>{annualYears.years.map(y => <option key={y.year} value={y.year}>{y.year} · {y.status}</option>)}</select></label>
+        {requestYear && requestYear !== annualYears.active && <span className="ml-3 text-xs text-amber-700">Historical transactions</span>}
+      </div>}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
           <div className="flex items-center gap-3">

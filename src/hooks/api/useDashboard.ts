@@ -21,11 +21,11 @@ async function fetchDashboardStats(): Promise<DashboardStats> {
   return throwIfError<DashboardStats>(await res.json());
 }
 
-export function useDashboardStats() {
+export function useDashboardStats(enabled = true) {
   return useQuery({
     queryKey: queryKeys.dashboard.stats,
     queryFn: fetchDashboardStats,
-    enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
+    enabled: enabled && typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
     refetchInterval: 30_000, // auto-refresh every 30s
   });
 }

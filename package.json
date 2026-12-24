@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "inventory:year-migrate": "tsx src/scripts/migrateInventoryYears.ts",
     "dev": "next dev",
     "dev:classic": "next dev --webpack",
     "build": "next build",

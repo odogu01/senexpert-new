@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getAuthHeaders } from '@/lib/query';
 import { motion } from 'framer-motion';
 import { Plus, X, Clock, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMaintenance } from '@/hooks/api';
@@ -13,6 +15,7 @@ interface Meeting {
   time: string;
   location: string;
   status: string;
+  attendees?: string;
 }
 
 export default function CalendarPage() {
@@ -22,24 +25,37 @@ export default function CalendarPage() {
 
   // ── Create Meeting form ──
   const [form, setForm] = useState({ title: '', date: '', time: '', location: '', attendees: '' });
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const qc = useQueryClient();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const { data: meetings = [], isError } = useQuery({
+    queryKey: ['calendar-meetings'],
+    queryFn: async () => {
+      const res = await fetch('/api/workspace-calendar', { headers: getAuthHeaders() });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Unable to load meetings');
+      return json.data as Meeting[];
+    },
+    enabled: typeof window !== 'undefined' && !!localStorage.getItem('senexpert_token'),
+  });
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('action') === 'create') setShowModal(true);
+  }, []);
 
   const resetForm = () => setForm({ title: '', date: '', time: '', location: '', attendees: '' });
 
-  const handleCreateMeeting = (e: React.FormEvent) => {
+  const handleCreateMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title || !form.date || !form.time) return;
-    const newMeeting: Meeting = {
-      id: `meeting-${Date.now()}`,
-      title: form.title,
-      date: form.date,
-      time: form.time,
-      location: form.location || 'N/A',
-      status: 'scheduled',
-    };
-    setMeetings(prev => [...prev, newMeeting]);
-    resetForm();
-    setShowModal(false);
+    setSaving(true); setError('');
+    try {
+      const res = await fetch('/api/workspace-calendar', { method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Unable to save meeting');
+      await qc.invalidateQueries({ queryKey: ['calendar-meetings'] });
+      resetForm(); setShowModal(false);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save meeting'); }
+    finally { setSaving(false); }
   };
 
   const mockMeetings: Meeting[] = (maintenanceData as Maintenance[]).map(m => ({
@@ -78,9 +94,7 @@ export default function CalendarPage() {
 
   const navigateMonth = (dir: 'prev' | 'next') => {
     setCurrentDate(prev => {
-      const d = new Date(prev);
-      d.setMonth(d.getMonth() + (dir === 'prev' ? -1 : 1));
-      return d;
+      return new Date(prev.getFullYear(), prev.getMonth() + (dir === 'prev' ? -1 : 1), 1);
     });
   };
 
@@ -97,6 +111,7 @@ export default function CalendarPage() {
           <Plus className="w-4 h-4" /><span className="hidden sm:inline">Create Meeting</span>
         </button>
       </div>
+      {isError && <p role="alert" className="text-sm text-red-700">Unable to load saved meetings.</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 lg:gap-6">
         <div className="lg:col-span-3 bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
@@ -145,7 +160,8 @@ export default function CalendarPage() {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
             <h3 className="font-semibold text-gray-800 mb-4">Upcoming Meetings</h3>
             <div className="space-y-3">
-              {upcomingMeetings.slice(0, 5).map(m => (
+              {!upcomingMeetings.length && <p className="text-sm text-gray-500">No scheduled meetings or maintenance.</p>}
+              {upcomingMeetings.filter(m => m.date >= new Date().toLocaleDateString('sv-SE')).sort((a,b) => a.date.localeCompare(b.date)).slice(0, 5).map(m => (
                 <motion.div key={m.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-3 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer transition-colors">
                   <h4 className="text-sm font-medium text-gray-800">{m.title}</h4>
                   <div className="flex items-center gap-2 mt-1 text-xs text-gray-500"><Clock className="w-3 h-3" />{m.time}</div>
@@ -158,9 +174,9 @@ export default function CalendarPage() {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
             <h3 className="font-semibold text-gray-800 mb-4">Quick Stats</h3>
             <div className="space-y-3">
-              <div className="flex items-center justify-between"><span className="text-sm text-gray-500">This Month</span><span className="text-sm font-medium text-gray-800">{upcomingMeetings.length}</span></div>
+              <div className="flex items-center justify-between"><span className="text-sm text-gray-500">This Month</span><span className="text-sm font-medium text-gray-800">{allMeetings.filter(m => m.date.startsWith(`${currentDate.getFullYear()}-${String(currentDate.getMonth()+1).padStart(2,'0')}`)).length}</span></div>
               <div className="flex items-center justify-between"><span className="text-sm text-gray-500">Completed</span><span className="text-sm font-medium text-gray-800">{completedMeetings.length}</span></div>
-              <div className="flex items-center justify-between"><span className="text-sm text-gray-500">Total Attendees</span><span className="text-sm font-medium text-gray-800">24</span></div>
+              <div className="flex items-center justify-between"><span className="text-sm text-gray-500">Attendee entries</span><span className="text-sm font-medium text-gray-800">{meetings.reduce((n,m) => n + (m.attendees || '').split(',').filter(v => v.trim()).length, 0)}</span></div>
             </div>
           </div>
         </div>
@@ -174,6 +190,7 @@ export default function CalendarPage() {
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleCreateMeeting} className="p-6 space-y-4">
+              {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
                 <input type="text" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B3C6D]/20" required />
@@ -198,7 +215,7 @@ export default function CalendarPage() {
               </div>
               <div className="flex gap-3 pt-2">
                 <button type="button" onClick={() => { resetForm(); setShowModal(false); }} className="flex-1 px-4 py-2 border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50">Cancel</button>
-                <button type="submit" className="flex-1 px-4 py-2 bg-[#0B3C6D] text-white rounded-lg hover:bg-[#0a325a]">Create</button>
+                <button disabled={saving} type="submit" className="flex-1 px-4 py-2 bg-[#0B3C6D] text-white rounded-lg hover:bg-[#0a325a]">{saving ? 'Saving…' : 'Create'}</button>
               </div>
             </form>
           </motion.div>

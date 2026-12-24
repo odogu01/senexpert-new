@@ -40,6 +40,7 @@ const navItems = [
   { label: 'Notifications', href: '/dashboard/notifications', icon: Bell, roles: ['super_admin', 'admin', 'accountant', 'hr', 'field', 'operator', 'dev'] },
   { label: 'Employees', href: '/dashboard/employees', icon: Users, roles: ['hr'] },
   { label: 'Inventory', href: '/dashboard/inventory', icon: Package, roles: ['super_admin', 'admin', 'operator', 'dev'] },
+  { label: 'Annual Reconciliation', href: '/dashboard/annual-reconciliation', icon: ClipboardList, roles: ['super_admin', 'admin', 'dev'] },
   { label: 'Third-Party Inventory', href: '/dashboard/third-party-inventory', icon: Truck, roles: ['super_admin', 'admin', 'field', 'operator', 'dev'] },
   { label: 'Requests', href: '/dashboard/requests', icon: RotateCcw, roles: ['super_admin', 'admin', 'field', 'operator', 'dev'] },
   { label: 'Financial Requests', href: '/dashboard/financial-requests', icon: DollarSign, roles: ['super_admin', 'admin', 'accountant', 'dev'] },
@@ -48,6 +49,7 @@ const navItems = [
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3, roles: ['super_admin', 'admin', 'dev'] },
   { label: 'Calendar', href: '/dashboard/calendar', icon: Calendar, roles: ['super_admin', 'admin', 'dev'] },
   { label: 'Reports', href: '/dashboard/reports', icon: FileText, roles: ['super_admin', 'admin', 'dev'] },
+  { label: 'Contact Messages', href: '/dashboard/contact-messages', icon: ClipboardList, roles: ['super_admin', 'admin', 'dev'] },
   { label: 'Audit Logs', href: '/dashboard/audit-logs', icon: ClipboardList, roles: ['super_admin', 'dev'] },
   { label: 'Developer Audit', href: '/dashboard/dev-audit-logs', icon: ShieldAlert, roles: ['dev'] },
   { label: 'Users', href: '/dashboard/users', icon: Users, roles: ['super_admin', 'dev'] },
@@ -67,7 +69,7 @@ export default function Sidebar({
   // Check for mobile viewport
   useEffect(() => {
     const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
+      setIsMobile(window.innerWidth < 1024);
     };
     checkMobile();
     window.addEventListener('resize', checkMobile);

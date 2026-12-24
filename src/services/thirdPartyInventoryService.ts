@@ -2,6 +2,7 @@
 /** Third-party equipment custody, balances, and immutable movement history. */
 import { AuditLogRepository } from '@/services/repositories';
 import { NotificationRepository } from '@/services/repositories';
+import { inventoryYearAt, yearScope } from '@/lib/inventoryYear';
 
 const auditRepo = new AuditLogRepository();
 const notificationRepo = new NotificationRepository();
@@ -24,12 +25,12 @@ async function writeAudit({ userId, action, recordId, oldValues, newValues, ipAd
   } catch (error) { console.error('Third-party inventory audit write failed:', error); }
 }
 
-export async function listThirdPartyInventory() {
+export async function listThirdPartyInventory(year = inventoryYearAt()) {
   try {
     const { db } = await database();
     const [tools, movements, profiles] = await Promise.all([
-      db.collection('third_party_tools').find({}).sort({ name: 1, created_at: -1 }).toArray(),
-      db.collection('third_party_movements').find({}).sort({ created_at: -1 }).limit(2000).toArray(),
+      db.collection('third_party_tools').find(yearScope(year)).sort({ name: 1, created_at: -1 }).toArray(),
+      db.collection('third_party_movements').find(yearScope(year)).sort({ created_at: -1 }).limit(2000).toArray(),
       db.collection('profiles').find({}, { projection: { full_name: 1, email: 1 } }).sort({ full_name: 1 }).toArray(),
     ]);
     const profileNames = new Map(profiles.map(profile => [profile._id.toString(), profile.full_name]));
@@ -57,7 +58,7 @@ export async function registerThirdPartyEquipment(input, actorId, ipAddress) {
     const moveId = new mongodb.ObjectId();
     const serviceable = AVAILABLE_CONDITIONS.has(input.condition);
     const tool = {
-      _id: toolId, owner: input.owner.trim(), name: input.name.trim(), category: input.category, job_name: input.category === 'Job' ? input.job_name.trim() : '',
+      _id: toolId, inventory_year: inventoryYearAt(), owner: input.owner.trim(), name: input.name.trim(), category: input.category, job_name: input.category === 'Job' ? input.job_name.trim() : '',
       size_thread: input.size_thread?.trim() || '', material: input.material?.trim() || '', model: input.model?.trim() || '',
       material_no: input.material_no?.trim() || '', part_number: input.part_number?.trim() || '', serial_number: input.serial_number?.trim() || '',
       work_order_numbers: (input.work_order_numbers || []).map(value => value.trim()),
@@ -68,7 +69,7 @@ export async function registerThirdPartyEquipment(input, actorId, ipAddress) {
       created_at: now, updated_at: now,
     };
     const movement = {
-      _id: moveId, tool_id: toolId.toString(), action: 'receive', quantity: input.quantity,
+      _id: moveId, inventory_year: inventoryYearAt(), tool_id: toolId.toString(), action: 'receive', quantity: input.quantity,
       condition: input.condition, location: tool.location, notes: input.notes?.trim() || '',
       tool_name: tool.name, tool_owner: tool.owner, size_thread: tool.size_thread, material: tool.material, material_no: tool.material_no, part_number: tool.part_number,
       work_order_numbers: tool.work_order_numbers,
@@ -95,7 +96,7 @@ export async function updateThirdPartyDetails(id, input, actorId, ipAddress) {
     const changes = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : Array.isArray(value) ? value.map(item => item.trim()) : value]));
     if (changes.category !== 'Job') changes.job_name = '';
     await client.withSession(session => session.withTransaction(async () => {
-      before = await db.collection('third_party_tools').findOne({ _id: toolId }, { session });
+      before = await db.collection('third_party_tools').findOne({ _id: toolId, ...yearScope(inventoryYearAt()) }, { session });
       if (!before) throw new Error('Equipment was not found');
       await db.collection('third_party_tools').updateOne({ _id: toolId }, { $set: { ...changes, updated_at: new Date() } }, { session });
       await db.collection('audit_logs').insertOne({ user_id: actorId, action: 'UPDATE', table_name: 'third_party_inventory', record_id: id, old_values: before, new_values: changes, ip_address: ipAddress || '', created_at: new Date() }, { session });
@@ -120,10 +121,10 @@ export async function createThirdPartyMovement(input, actorId, ipAddress) {
     await client.withSession(session => session.withTransaction(async () => {
       const tools = db.collection('third_party_tools');
       const movements = db.collection('third_party_movements');
-      const tool = await tools.findOne({ _id: toolObjectId }, { session });
+      const tool = await tools.findOne({ _id: toolObjectId, ...yearScope(inventoryYearAt()) }, { session });
       if (!tool) throw new Error('Equipment was not found');
       oldValues = { quantity_available: tool.quantity_available, quantity_issued: tool.quantity_issued, quantity_quarantined: tool.quantity_quarantined };
-      const base = { _id: movementId, tool_id: input.tool_id, action: input.action, performed_by: actorId, tool_name: tool.name, tool_owner: tool.owner, size_thread: tool.size_thread, material: tool.material, material_no: tool.material_no, part_number: tool.part_number, created_at: now };
+      const base = { _id: movementId, inventory_year: inventoryYearAt(), tool_id: input.tool_id, action: input.action, performed_by: actorId, tool_name: tool.name, tool_owner: tool.owner, size_thread: tool.size_thread, material: tool.material, material_no: tool.material_no, part_number: tool.part_number, created_at: now };
       let set = { updated_at: now };
       let inc = {};
 

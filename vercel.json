@@ -1,5 +1,6 @@
 {
   "crons": [
+    { "path": "/api/cron/annual-inventory", "schedule": "5 0 * * *" },
     {
       "path": "/api/cron/third-party-overdue",
       "schedule": "0 8 * * *"

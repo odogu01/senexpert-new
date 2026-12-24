@@ -4,6 +4,7 @@ import { validate, createToolRequestSchema, updateToolRequestSchema } from '@/li
 import { applyRateLimit } from '@/lib/rateLimit';
 import { isAuthFailure, requireActiveUser, requireRole } from '@/lib/apiAuth';
 import { hasRole, roles } from '@/lib/permissions';
+import { inventoryYearAt, parseInventoryYear } from '@/lib/inventoryYear';
 
 function getClientIp(request: NextRequest): string | undefined {
   return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -25,8 +26,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status') || undefined;
     const movement_type = searchParams.get('movement_type') || undefined;
+    const year = searchParams.has('year') ? parseInventoryYear(searchParams.get('year')) : inventoryYearAt();
+    if (!year || year > inventoryYearAt()) return NextResponse.json({ success: false, error: 'Invalid inventory year' }, { status: 400 });
+    if (year !== inventoryYearAt() && !['super_admin','admin','dev'].includes(auth.role)) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
 
-    const response = await getToolRequests({ status, movement_type, requested_by: canApprove ? undefined : auth.userId });
+    const response = await getToolRequests({ status, movement_type, inventory_year: year, requested_by: canApprove ? undefined : auth.userId });
     return NextResponse.json(response);
   } catch (error) {
     console.error('Tool Requests API error:', error);

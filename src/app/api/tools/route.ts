@@ -5,6 +5,8 @@ import { applyRateLimit } from '@/lib/rateLimit';
 import { OPERATOR_VISIBILITY_WINDOW_HOURS } from '@/lib/constants';
 import { isAuthFailure, requireActiveUser, requireRole } from '@/lib/apiAuth';
 import { roles } from '@/lib/permissions';
+import { inventoryYearAt, parseInventoryYear, yearScope } from '@/lib/inventoryYear';
+import { ensureInventoryYear } from '@/services/annualInventoryService';
 
 function getClientIp(request: NextRequest): string | undefined {
   return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -34,8 +36,13 @@ export async function GET(request: NextRequest) {
     if (isAuthFailure(auth)) return auth;
     const roleFailure = requireRole(auth, [...roles.toolViewers]);
     if (roleFailure) return roleFailure;
+    await ensureInventoryYear();
 
     const { searchParams } = new URL(request.url);
+    const yearParam = searchParams.get('year');
+    const year = yearParam ? parseInventoryYear(yearParam) : inventoryYearAt();
+    if (!year || year > inventoryYearAt()) return NextResponse.json({ success: false, error: { message: 'Invalid inventory year' } }, { status: 400 });
+    if (year !== inventoryYearAt() && !['super_admin', 'admin', 'dev'].includes(auth.role)) return NextResponse.json({ success: false, error: { message: 'Historical inventory access denied' } }, { status: 403 });
     const category = searchParams.get('category') || undefined;
     const status = searchParams.get('status') || undefined;
     const search = searchParams.get('search') || undefined;
@@ -59,6 +66,12 @@ export async function GET(request: NextRequest) {
     // Get single tool by ID
     if (id) {
       const response = await getToolById(id);
+      if (response.data) {
+        const { connectToDatabase, getDatabase } = await import('@/lib/mongodb');
+        await connectToDatabase();
+        const { ObjectId } = await import('mongodb');
+        if (!await getDatabase().collection('tools').findOne({ _id: new ObjectId(id), ...yearScope(year) })) return NextResponse.json({ success: false, error: { message: 'Tool is outside the selected year' } }, { status: 404 });
+      }
       if (auth.role === 'operator' && (String((response.data as any)?.created_by) !== auth.userId || !response.data)) {
         return NextResponse.json({ success: false, error: { message: 'Forbidden' } }, { status: 403 });
       }
@@ -67,34 +80,34 @@ export async function GET(request: NextRequest) {
 
     // Get categories
     if (searchParams.get('categories') === 'true') {
-      const response = await getCategories(operatorScope);
+      const response = await getCategories({ ...operatorScope, inventory_year: year });
       return NextResponse.json(response);
     }
 
     // Get distinct locations
     if (searchParams.get('locations') === 'true') {
-      const response = await getLocations(operatorScope);
+      const response = await getLocations({ ...operatorScope, inventory_year: year });
       return NextResponse.json(response);
     }
 
     if (searchParams.get('filterOptions') === 'true') {
-      const response = await getToolAttributeOptions(search, operatorScope);
+      const response = await getToolAttributeOptions(search, { ...operatorScope, inventory_year: year });
       return NextResponse.json(response);
     }
 
     if (searchParams.get('quantityTotals') === 'true') {
-      const response = await getToolQuantityTotalsByName(operatorScope);
+      const response = await getToolQuantityTotalsByName({ ...operatorScope, inventory_year: year });
       return NextResponse.json(response);
     }
 
     // Paginated mode — when page or limit is explicitly provided
     if (page !== undefined || limit !== undefined) {
-      const response = await getToolsPaginated({ category, status, location, size_thread, material, search, page, limit, sort, lowStock, ...operatorScope });
+      const response = await getToolsPaginated({ inventory_year: year, category, status, location, size_thread, material, search, page, limit, sort, lowStock, ...operatorScope });
       return NextResponse.json(response);
     }
 
     // Get all tools with filters (backward-compatible)
-    const response = await getTools({ category, status, location, size_thread, material, search, lowStock, ...operatorScope });
+    const response = await getTools({ inventory_year: year, category, status, location, size_thread, material, search, lowStock, ...operatorScope });
     return NextResponse.json(response);
   } catch (error) {
     console.error('Tools API error:', error);

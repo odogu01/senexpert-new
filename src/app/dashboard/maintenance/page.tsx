@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Wrench, CheckCircle, AlertTriangle, Calendar, Ban, X, Loader2, Plus } from 'lucide-react';
 import { useMaintenance, useCreateMaintenance, useProfile, useTools } from '@/hooks/api';
@@ -17,6 +17,9 @@ export default function MaintenancePage() {
   const canSchedule = userRole && ['super_admin', 'admin', 'operator'].includes(userRole);
 
   const [showModal, setShowModal] = useState(false);
+  useEffect(() => {
+    if (canSchedule && new URLSearchParams(window.location.search).get('action') === 'schedule') setShowModal(true);
+  }, [canSchedule]);
   const [formError, setFormError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     maintenance_type: 'calibration' as 'calibration' | 'repairs' | 'threading' | 'other',
@@ -82,7 +85,7 @@ export default function MaintenancePage() {
     { label: 'In Progress', value: (records as Maintenance[]).filter(r => r.status === 'in_progress').length, icon: Wrench, color: 'bg-blue-100 text-blue-600' },
     { label: 'Scheduled', value: (records as Maintenance[]).filter(r => r.status === 'scheduled').length, icon: Calendar, color: 'bg-yellow-100 text-yellow-600' },
     { label: 'Completed', value: (records as Maintenance[]).filter(r => r.status === 'completed').length, icon: CheckCircle, color: 'bg-green-100 text-green-600' },
-    { label: 'Overdue', value: 0, icon: AlertTriangle, color: 'bg-red-100 text-red-600' },
+    { label: 'Overdue', value: (records as Maintenance[]).filter(r => ['scheduled','in_progress'].includes(r.status) && !!r.scheduled_date && new Date(r.scheduled_date).getTime() < new Date(new Date().setHours(0,0,0,0)).getTime()).length, icon: AlertTriangle, color: 'bg-red-100 text-red-600' },
   ];
 
   return (

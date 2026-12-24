@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { BaseRepository } from './BaseRepository';
+import { inventoryYearAt, yearScope } from '@/lib/inventoryYear';
 
 export class ToolRepository extends BaseRepository<any> {
   constructor() {
@@ -17,6 +18,7 @@ export class ToolRepository extends BaseRepository<any> {
    * Build the common filter query (excludes zero-quantity tools).
    */
   _buildFilterQuery(filters?: {
+    inventory_year?: number;
     category?: string;
     status?: string;
     location?: string;
@@ -27,7 +29,7 @@ export class ToolRepository extends BaseRepository<any> {
     created_by?: string;
     created_after?: string;
   }): Record<string, any> {
-    const query: Record<string, any> = { quantity: { $gt: 0 } };
+    const query: Record<string, any> = { quantity: { $gt: 0 }, ...yearScope(filters?.inventory_year ?? inventoryYearAt()) };
 
     if (filters?.category) query.category = filters.category;
     if (filters?.status) query.status = filters.status;
@@ -36,15 +38,17 @@ export class ToolRepository extends BaseRepository<any> {
     if (filters?.material) query.material = filters.material;
     if (filters?.created_by) query.created_by = filters.created_by;
     if (filters?.created_after) {
-      query.created_at = { $gte: new Date(filters.created_after) };
+      query.$and = [{ created_at: { $gte: new Date(filters.created_after) } }];
     }
     if (filters?.search) {
-      query.$or = [
-        { name: { $regex: filters.search, $options: 'i' } },
-        { work_order_numbers: { $regex: filters.search, $options: 'i' } },
-        { work_order_number: { $regex: filters.search, $options: 'i' } },
-        { part_number: { $regex: filters.search, $options: 'i' } },
+      const term = filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const search = [
+        { name: { $regex: term, $options: 'i' } },
+        { work_order_numbers: { $regex: term, $options: 'i' } },
+        { work_order_number: { $regex: term, $options: 'i' } },
+        { part_number: { $regex: term, $options: 'i' } },
       ];
+      return this._withSearchFilter(query, search, filters?.lowStock);
     }
     if (filters?.lowStock) {
       query.$expr = { $lte: ['$quantity', { $ifNull: ['$min_quantity', 1] }] };
@@ -53,12 +57,18 @@ export class ToolRepository extends BaseRepository<any> {
     return query;
   }
 
+  _withSearchFilter(query, search, lowStock) {
+    if (lowStock) query.$expr = { $lte: ['$quantity', { $ifNull: ['$min_quantity', 1] }] };
+    return { $and: [query, { $or: search }] };
+  }
+
   /**
    * List tools with optional filters. Excludes zero-quantity tools.
    * When page/limit are provided, returns paginated results with total count.
    * Without pagination params, returns all matching tools (backward-compatible).
    */
   async findAllFiltered(filters?: {
+    inventory_year?: number;
     category?: string;
     status?: string;
     location?: string;
@@ -103,11 +113,11 @@ export class ToolRepository extends BaseRepository<any> {
   /**
    * Get distinct categories from tools that have quantity > 0.
    */
-  async getCategories(filters?: { created_by?: string; created_after?: string }): Promise<string[]> {
+  async getCategories(filters?: { created_by?: string; created_after?: string; inventory_year?: number }): Promise<string[]> {
     return this.distinct('category', this._buildFilterQuery(filters));
   }
 
-  async getLocations(filters?: { created_by?: string; created_after?: string }): Promise<string[]> {
+  async getLocations(filters?: { created_by?: string; created_after?: string; inventory_year?: number }): Promise<string[]> {
     return this.distinct('location', this._buildFilterQuery(filters));
   }
 

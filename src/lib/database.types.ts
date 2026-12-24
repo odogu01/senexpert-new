@@ -99,6 +99,14 @@ export interface Profile {
 }
 
 export interface Tool {
+  inventory_year?: number;
+  asset_id?: string;
+  serial_number?: string;
+  manufacturer?: string;
+  condition?: string;
+  ownership_type?: string;
+  assigned_to?: string;
+  previous_inventory_record_id?: string;
   id: string;
   name: string;
   work_order_number: string;
@@ -128,6 +136,12 @@ export interface Tool {
 }
 
 export interface ToolInsert {
+  asset_id?: string;
+  serial_number?: string;
+  manufacturer?: string;
+  condition?: string;
+  ownership_type?: string;
+  assigned_to?: string;
   name: string;
   work_order_number: string;
   work_order_numbers?: string[];
@@ -155,6 +169,12 @@ export interface ToolInsert {
 }
 
 export interface ToolUpdate {
+  asset_id?: string;
+  serial_number?: string;
+  manufacturer?: string;
+  condition?: string;
+  ownership_type?: string;
+  assigned_to?: string;
   name?: string;
   work_order_number?: string;
   work_order_numbers?: string[];
@@ -191,6 +211,7 @@ export interface ToolRequestItem {
 }
 
 export interface ToolRequest {
+  inventory_year?: number;
   id: string;
   ref_number?: string;       // Auto-generated: "SEG/000001"
   tool_id?: string;

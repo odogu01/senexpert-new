@@ -9,21 +9,14 @@ export default function AnalyticsPage() {
   const { data: tools = [] } = useTools();
   const { data: stats } = useDashboardStats();
 
-  const totalTools = stats?.totalTools || 0;
+  const totalTools = (stats?.available || 0) + (stats?.inUse || 0) + (stats?.maintenance || 0);
   const utilizationRate = totalTools > 0 ? Math.round((stats?.inUse || 0) / totalTools * 100) : 0;
   const downtimeRate = totalTools > 0 ? Math.round((stats?.maintenance || 0) / totalTools * 100 * 10) / 10 : 0;
 
-  const toolUsage = useMemo(() => {
-    const inUse = tools.filter(t => t.status === 'in_use').slice(0, 5).map(t => ({ name: t.name, uses: t.quantity }));
-    if (inUse.length < 5) {
-      const available = tools.filter(t => t.status === 'available').slice(0, 5 - inUse.length).map(t => ({ name: t.name, uses: 0 }));
-      inUse.push(...available);
-    }
-    return inUse;
-  }, [tools]);
+  const toolUsage = useMemo(() => tools.filter(t => t.status === 'in_use').sort((a,b) => b.quantity - a.quantity).slice(0, 5).map(t => ({ name: t.name, uses: t.quantity })), [tools]);
 
   const leastUsedTools = useMemo(() =>
-    [...tools].sort((a, b) => a.quantity - b.quantity).slice(0, 5).map(t => ({ name: t.name, uses: t.quantity })),
+    tools.filter(t => t.status === 'available').sort((a, b) => a.quantity - b.quantity).slice(0, 5).map(t => ({ name: t.name, uses: t.quantity })),
     [tools]
   );
 
@@ -57,7 +50,7 @@ export default function AnalyticsPage() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white rounded-xl p-3 lg:p-4 shadow-sm border border-gray-100">
           <div className="flex items-center gap-2 lg:gap-3">
             <div className="w-8 lg:w-10 h-8 lg:h-10 bg-green-100 rounded-lg flex items-center justify-center"><Clock className="w-5 h-5 text-green-600" /></div>
-            <div><p className="text-2xl font-bold text-gray-800">3.2 days</p><p className="text-sm text-gray-500">Avg Downtime</p></div>
+            <div><p className="text-2xl font-bold text-gray-800">{stats?.maintenance || 0}</p><p className="text-sm text-gray-500">Maintenance records</p></div>
           </div>
         </motion.div>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
@@ -98,7 +91,7 @@ export default function AnalyticsPage() {
 
         {/* Least Used Tools */}
         <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
-          <h3 className="font-semibold text-gray-800 mb-4">Available Tools</h3>
+          <h3 className="font-semibold text-gray-800 mb-4">Lowest available quantities</h3>
           <div className="space-y-4">
             {leastUsedTools.length > 0 ? leastUsedTools.map((tool, index) => (
               <div key={tool.name} className="flex items-center justify-between">

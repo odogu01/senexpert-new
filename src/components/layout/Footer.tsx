@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Mail, Phone, MapPin, Linkedin, Twitter, Facebook, Droplet } from 'lucide-react';
+import { Mail, Phone, MapPin, Droplet } from 'lucide-react';
 
 const footerLinks = [
   { href: '/', label: 'Home' },
@@ -11,11 +11,6 @@ const footerLinks = [
   { href: '/contact', label: 'Contact' },
 ];
 
-const socialLinks = [
-  { icon: Linkedin, href: '#', label: 'LinkedIn' },
-  { icon: Twitter, href: '#', label: 'Twitter' },
-  { icon: Facebook, href: '#', label: 'Facebook' },
-];
 
 const services = [
   'Completion Services',
@@ -59,18 +54,6 @@ export default function Footer() {
             <p className="text-white/70 leading-relaxed">
               SenExpert Global Energies is an innovative company that delivers engineering, maritime, and global procurement solutions. We are committed to providing reliable, high-quality services that meet and exceed client expectations.
             </p>
-            <div className="flex gap-4">
-              {socialLinks.map((social) => (
-                <a
-                  key={social.label}
-                  href={social.href}
-                  className="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center hover:bg-accent transition-colors duration-300"
-                  aria-label={social.label}
-                >
-                  <social.icon className="w-5 h-5" />
-                </a>
-              ))}
-            </div>
           </motion.div>
 
           {/* Quick Links */}
@@ -148,11 +131,7 @@ export default function Footer() {
         {/* Bottom Bar */}
         <div className="py-6 border-t border-white/10">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-white/60">
-            <p>© 2026 SenExpert Global. All rights reserved.</p>
-            <div className="flex gap-6">
-              <a href="#" className="hover:text-accent transition-colors">Privacy Policy</a>
-              <a href="#" className="hover:text-accent transition-colors">Terms of Service</a>
-            </div>
+            <p>© {new Date().getFullYear()} SenExpert Global. All rights reserved.</p>
           </div>
         </div>
       </div>

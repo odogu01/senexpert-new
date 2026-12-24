@@ -9,12 +9,14 @@ import type { ToolRequest, FinancialRequest } from '@/lib/database.types';
 // ════════════════════════════════════════════
 
 export interface ToolRequestFilters {
+  year?: string;
   status?: string;
   movement_type?: string;
 }
 
 async function fetchToolRequests(filters?: ToolRequestFilters): Promise<ToolRequest[]> {
   const params = new URLSearchParams();
+  if (filters?.year) params.set('year', filters.year);
   if (filters?.status) params.set('status', filters.status);
   if (filters?.movement_type) params.set('movement_type', filters.movement_type);
   const qs = params.toString();

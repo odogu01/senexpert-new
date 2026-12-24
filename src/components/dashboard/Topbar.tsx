@@ -54,6 +54,13 @@ export default function Topbar({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isQuickActionsOpen, setIsQuickActionsOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const searchInventory = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!searchText.trim()) return;
+    router.push(`/dashboard/inventory?search=${encodeURIComponent(searchText.trim())}`);
+    setIsMobileSearchOpen(false);
+  };
   const [isMobileNotificationsOpen, setIsMobileNotificationsOpen] = useState(false);
   const [isMobileProfileOpen, setIsMobileProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -166,21 +173,22 @@ export default function Topbar({
       </button>
 
       {/* Search Bar - Desktop */}
-      <div className="hidden lg:flex flex-1 max-w-md ml-64">
-        <div className="relative w-full">
+      {['super_admin','admin','dev','operator'].includes(userRole) && <div className="hidden lg:flex flex-1 max-w-md" style={{ marginLeft: sidebarCollapsed ? '5rem' : '16rem' }}>
+        <form onSubmit={searchInventory} className="relative w-full">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            placeholder="Search tools, requests, users..."
+            placeholder="Search inventory..."
+            value={searchText} onChange={e => setSearchText(e.target.value)}
             className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B3C6D]/20 focus:border-[#0B3C6D] transition-all"
           />
-        </div>
-      </div>
+        </form>
+      </div>}
 
       {/* Mobile Right Section - Search, Bell, Profile */}
       <div className="flex items-center gap-1 lg:hidden">
         {/* Mobile Search Toggle */}
-        <button
+        {['super_admin','admin','dev','operator'].includes(userRole) && <button
           onClick={() => {
             setIsMobileSearchOpen(!isMobileSearchOpen);
             setIsMobileNotificationsOpen(false);
@@ -193,7 +201,7 @@ export default function Topbar({
           ) : (
             <Search className="w-5 h-5 text-gray-600" />
           )}
-        </button>
+        </button>}
 
         {/* Notifications - Mobile */}
         <div className="relative" ref={notificationsRef}>
@@ -318,15 +326,16 @@ export default function Topbar({
       {/* Mobile Search Input - Shows when clicked */}
       {isMobileSearchOpen && (
         <div className="absolute top-16 left-0 right-0 bg-white border-b border-gray-200 p-3 lg:hidden z-50">
-          <div className="relative">
+          <form onSubmit={searchInventory} className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="text"
-              placeholder="Search tools, requests, users..."
+              placeholder="Search inventory..."
+              value={searchText} onChange={e => setSearchText(e.target.value)}
               autoFocus
               className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0B3C6D]/20 focus:border-[#0B3C6D]"
             />
-          </div>
+          </form>
         </div>
       )}
 
@@ -351,26 +360,26 @@ export default function Topbar({
                 exit={{ opacity: 0, y: 10 }}
                 className="absolute right-0 top-12 w-56 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50"
               >
-                <Link href="/dashboard/inventory?action=add" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                {['super_admin','admin','dev','operator'].includes(userRole) && <Link href="/dashboard/inventory?action=add" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                   <Plus className="w-4 h-4 text-[#0B3C6D]" />
                   Add New Tool
-                </Link>
-                <Link href="/dashboard/inventory?action=assign" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                </Link>}
+                {['super_admin','admin','dev','operator','field'].includes(userRole) && <Link href="/dashboard/requests" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                   <User className="w-4 h-4 text-[#00AEEF]" />
-                  Assign Tool
-                </Link>
-                <Link href="/dashboard/maintenance?action=schedule" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                  Tool Requests
+                </Link>}
+                {['super_admin','admin','operator'].includes(userRole) && <Link href="/dashboard/maintenance?action=schedule" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                   <Settings className="w-4 h-4 text-[#984307]" />
                   Schedule Maintenance
-                </Link>
-                <Link href="/dashboard/calendar?action=create" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                </Link>}
+                {['super_admin','admin','dev'].includes(userRole) && <Link href="/dashboard/calendar?action=create" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                   <Plus className="w-4 h-4 text-[#B86B2A]" />
                   Create Meeting
-                </Link>
-                <Link href="/dashboard/reports?action=generate" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                </Link>}
+                {['super_admin','admin','dev'].includes(userRole) && <Link href="/dashboard/reports" className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                   <Plus className="w-4 h-4 text-[#1E6FBE]" />
                   Generate Reports
-                </Link>
+                </Link>}
               </motion.div>
             )}
           </AnimatePresence>

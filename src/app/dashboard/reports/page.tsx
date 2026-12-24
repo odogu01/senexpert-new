@@ -1,77 +1,44 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { FileText, Download, Calendar, BarChart3, Package, Ban } from 'lucide-react';
+import Link from 'next/link';
+import { useState } from 'react';
 import { useTools, useMaintenance, useProfile } from '@/hooks/api';
+import { downloadAnnualWorkbook } from '@/lib/annualInventoryExport';
 
 export default function ReportsPage() {
-  const router = useRouter();
-  const { data: tools = [] } = useTools();
-  const { data: maintenance = [] } = useMaintenance();
   const { data: profile } = useProfile();
-
-  const userRole = profile?.role ?? null;
-  const toolCount = tools.length;
-  const maintenanceCount = maintenance.length;
-  const canExport = userRole && ['super_admin', 'admin', 'dev'].includes(userRole);
-
-  const quickReports = [
-    { name: 'Export All Tools', description: 'Download complete tool inventory', icon: Package, disabled: !canExport, action: () => console.log('Export tools') },
-    { name: 'Maintenance Status', description: 'Current maintenance overview', icon: BarChart3, disabled: !canExport, action: () => console.log('Maintenance status') },
-    { name: 'Monthly Summary', description: 'Generate monthly report', icon: FileText, disabled: false, action: () => console.log('Monthly summary') },
-    { name: 'Audit Trail', description: 'Complete activity log', icon: Calendar, disabled: userRole !== 'super_admin' && userRole !== 'dev', action: () => router.push('/dashboard/audit-logs') },
-  ];
-
-  return (
-    <div className="space-y-4 lg:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-bold text-gray-900">Reports</h1>
-          <p className="text-gray-500 mt-1 text-sm lg:text-base">Generate and download reports</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center"><Package className="w-5 h-5 text-blue-600" /></div>
-            <div><p className="text-2xl font-bold text-gray-800">{toolCount}</p><p className="text-sm text-gray-500">Total Tools</p></div>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center"><BarChart3 className="w-5 h-5 text-yellow-600" /></div>
-            <div><p className="text-2xl font-bold text-gray-800">{maintenanceCount}</p><p className="text-sm text-gray-500">Maintenance Records</p></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
-        {quickReports.map((report, index) => (
-          <motion.div
-            key={report.name}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.1 }}
-            className={`bg-white rounded-xl p-3 lg:p-4 shadow-sm border border-gray-100 hover:shadow-md transition-shadow ${report.disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-            onClick={() => !report.disabled && report.action()}
-          >
-            <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${report.disabled ? 'bg-gray-100' : 'bg-[#0B3C6D]/10'}`}>
-                <report.icon className={`w-5 h-5 ${report.disabled ? 'text-gray-400' : 'text-[#0B3C6D]'}`} />
-              </div>
-              <div>
-                <h3 className="font-medium text-gray-800 text-sm lg:text-base">{report.name}</h3>
-                <p className="text-xs text-gray-500 mt-1">{report.description}</p>
-                {report.disabled && (
-                  <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><Ban className="w-3 h-3" /> Access denied</p>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  );
+  const allowed = ['super_admin','admin','dev'].includes(profile?.role || '');
+  const { data: tools = [], isError: toolsError, isLoading: toolsLoading } = useTools();
+  const { data: maintenance = [], isError: maintenanceError } = useMaintenance();
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0,7));
+  const [message, setMessage] = useState('');
+  const exportTools = () => {
+    downloadAnnualWorkbook([['Active inventory'], ['Tool','Part number','Quantity','Status','Location'], ...tools.map(t => [t.name,t.part_number,t.quantity,t.status,t.location])], 'active-inventory');
+    setMessage('Inventory workbook prepared.');
+  };
+  const exportMaintenance = () => {
+    downloadAnnualWorkbook([['Maintenance status'], ['Tool','Type','Scheduled date','Status'], ...maintenance.map(m => [m.tool_name,m.maintenance_type,m.scheduled_date,m.status])], 'maintenance-status');
+    setMessage('Maintenance workbook prepared.');
+  };
+  const exportMonthly = () => {
+    const records = maintenance.filter(m => String(m.created_at || '').startsWith(month));
+    downloadAnnualWorkbook([['Monthly maintenance summary',month], ['Records',records.length], ['Tool','Type','Status'], ...records.map(m => [m.tool_name,m.maintenance_type,m.status])], `maintenance-${month}`);
+    setMessage('Monthly workbook prepared.');
+  };
+  const button = 'rounded-lg bg-[#0B3C6D] px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
+  return <main className="space-y-5">
+    <header><h1 className="text-2xl font-bold text-gray-900">Reports</h1><p className="text-sm text-gray-600">Download inventory and maintenance reports.</p></header>
+    {!allowed && <p>Report exports are available to administrators.</p>}
+    {allowed && <>
+      {(toolsError || maintenanceError) && <p role="alert" className="text-red-700">Some report data could not be loaded.</p>}
+      <section className="grid gap-4 md:grid-cols-2">
+        <article className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Active inventory</h2><p className="text-sm text-gray-600">Export {tools.length} tool records.</p><button className={button} disabled={toolsLoading || toolsError} onClick={exportTools}>Export inventory</button></article>
+        <article className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Maintenance status</h2><p className="text-sm text-gray-600">Export {maintenance.length} maintenance records.</p><button className={button} disabled={maintenanceError} onClick={exportMaintenance}>Export maintenance</button></article>
+        <article className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Monthly maintenance summary</h2><input type="month" aria-label="Report month" value={month} onChange={e => setMonth(e.target.value)} className="rounded border px-3 py-2"/><button className={button} disabled={!month || maintenanceError} onClick={exportMonthly}>Export month</button></article>
+        <article className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Annual reconciliation</h2><Link className="text-[#0B3C6D] underline" href="/dashboard/annual-reconciliation">Compare years and export reports</Link></article>
+        {['super_admin','dev'].includes(profile?.role || '') && <article className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Audit trail</h2><Link className="text-[#0B3C6D] underline" href="/dashboard/audit-logs">View audit logs</Link></article>}
+      </section>
+    </>}
+    {message && <p role="status" className="text-sm text-green-700">{message}</p>}
+  </main>;
 }
